@@ -114,6 +114,12 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 		return errf(400, "bad_request", "A comment needs a body.")
 	}
 	ctx := r.Context()
+	v := viewerOf(r)
+	// What reaches the owner's Shelley is acted on with the owner's powers,
+	// so only people the owner trusts with the page can ask it directly, and
+	// its own comments never come back to it.
+	ours := v.Agent && v.Name == a.Owner
+	asked := strings.Contains(req.Body, "@shelley") && role >= roleEdit && !ours
 	if req.ParentID != nil {
 		parent, err := s.store.q.GetComment(ctx, sharedb.GetCommentParams{ID: *req.ParentID, ArtifactID: a.ID})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -124,6 +130,14 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 		}
 		if parent.ParentID != nil { // threads are one level deep
 			req.ParentID = parent.ParentID
+			if parent, err = s.store.q.GetComment(ctx, sharedb.GetCommentParams{ID: *req.ParentID, ArtifactID: a.ID}); err != nil {
+				return err
+			}
+		}
+		// A thread the page's Shelley opened is its question: what those
+		// people answer there is for it, named or not.
+		if parent.Agent && parent.Author == a.Owner && role >= roleEdit && !v.Agent {
+			asked = true
 		}
 		req.Block, req.BlockText, req.Quote = "", "", ""
 	}
@@ -131,14 +145,10 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	v := viewerOf(r)
 	c, err := s.store.q.CreateComment(ctx, sharedb.CreateCommentParams{
 		ArtifactID: a.ID, ParentID: req.ParentID, Author: v.Name, Agent: v.Agent, Version: latest.Number,
 		Block: req.Block, BlockText: req.BlockText, Quote: req.Quote, Body: req.Body,
-		// What reaches the owner's Shelley is acted on with the owner's
-		// powers, so only people the owner trusts with the page can ask it
-		// directly, and its own comments never come back to it.
-		Asked: strings.Contains(req.Body, "@shelley") && role >= roleEdit && !(v.Agent && v.Name == a.Owner),
+		Asked: asked,
 	})
 	if err != nil {
 		return err
@@ -153,7 +163,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 		}
 		to = append(to, authors...)
 		// The page's Shelley replying is its answer to what the thread asked.
-		if v.Agent && v.Name == a.Owner {
+		if ours {
 			if err := s.store.q.MarkThreadAnswered(ctx, *c.ParentID); err != nil {
 				return err
 			}

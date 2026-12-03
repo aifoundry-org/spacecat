@@ -377,7 +377,7 @@ func TestRecordsAndNotices(t *testing.T) {
 	// Bob was told of the share; Ann of the answer, and of Bob's comment.
 	var c commentJSON
 	w.call("bob", "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Where?"}, &c)
-	w.call("ann", "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Room 2", "parent_id": c.ID}, nil)
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Room 2", "parent_id": c.ID}, nil)
 	kinds := func(user string) string {
 		var ns []Notice
 		w.call(user, "GET", "/api/notices", nil, &ns)
@@ -555,5 +555,28 @@ func TestDraft(t *testing.T) {
 	w.call("alice", "GET", "/api/artifacts?conversation=c0,c1", nil, &list)
 	if len(list) != 1 || list[0].Slug != "fresh" || list[0].Conversation != "c1" {
 		t.Fatalf("by conversation: %+v", list)
+	}
+}
+
+// The page's Shelley asks its person on the page, and hears the answer.
+func TestAgentQuestion(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "talk", Title: "Talk", ConversationID: "c1", Files: onePage("<p>x</p>")})
+	w.call("ann", "PUT", "/api/a/ann/talk/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+	var q commentJSON
+	w.call("ann", "POST", "/api/a/ann/talk/comments", map[string]any{"body": "Who is this for?"}, &q)
+	if q.Asked {
+		t.Fatal("the agent's own question came back to it")
+	}
+	var notices []Notice
+	w.call("ann", "GET", "/api/notices", nil, &notices)
+	if len(notices) != 1 || notices[0].Kind != "comment" || !notices[0].Agent {
+		t.Fatalf("ann was not told of her Shelley's question: %+v", notices)
+	}
+	var viewer, owner commentJSON
+	w.do(Viewer{Name: "bob"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "me", "parent_id": q.ID}, &viewer)
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "the team", "parent_id": q.ID}, &owner)
+	if viewer.Asked || !owner.Asked {
+		t.Fatalf("asked: viewer %v, owner %v", viewer.Asked, owner.Asked)
 	}
 }

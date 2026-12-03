@@ -134,7 +134,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		return nil
 	}
 	printArtifact := func(a artifactJSON) {
-		fmt.Printf("%s\n  @%s/%s · version %d · %s · you: %s\n", a.URL, a.Owner, a.Slug, a.Version, a.Access, a.Role)
+		fmt.Printf("%s\n  @%s/%s · version %d · %s · you: %s\n", a.URL, a.Owner, a.Slug, a.Version, audience(a), a.Role)
 	}
 
 	switch cmd {
@@ -156,7 +156,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			return err
 		}
 		for _, a := range list {
-			fmt.Printf("@%s/%s\t%s\tv%d\t%s\tyou: %s\t%d open comments\n", a.Owner, a.Slug, a.Title, a.Version, a.Access, a.Role, a.Comments)
+			fmt.Printf("@%s/%s\t%s\tv%d\t%s\tyou: %s\t%d open comments\n", a.Owner, a.Slug, a.Title, a.Version, audience(a), a.Role, a.Comments)
 		}
 		return nil
 
@@ -648,4 +648,15 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	fmt.Fprint(os.Stderr, cliUsage)
 	os.Exit(2)
 	return nil
+}
+
+// audience says who can open a page.
+func audience(a artifactJSON) string {
+	switch {
+	case a.Access != "restricted":
+		return "open to " + a.Access
+	case len(a.People) > 1:
+		return "shared with @" + strings.Join(a.People[1:], ", @")
+	}
+	return "private to @" + a.Owner
 }

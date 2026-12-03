@@ -51,7 +51,7 @@ func (n Notice) Text() string {
 }
 
 // tell leaves a notice of what the caller did for each of the recipients
-// but the caller.
+// but the caller, when that is a person.
 func (s *Server) tell(r *http.Request, a sharedb.Artifact, kind string, comment *int64, body string, recipients ...string) error {
 	v := viewerOf(r)
 	if len(body) > 280 {
@@ -59,7 +59,8 @@ func (s *Server) tell(r *http.Request, a sharedb.Artifact, kind string, comment 
 	}
 	slices.Sort(recipients)
 	for _, to := range slices.Compact(recipients) {
-		if slices.Contains(v.principals(), to) {
+		// People hear of what their own Shelley did, not of what they did.
+		if !v.Agent && slices.Contains(v.principals(), to) {
 			continue
 		}
 		// One unread "answered" per person and page says it all.
