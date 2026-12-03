@@ -56,20 +56,19 @@ block, a long precise description.
 9. **Iteration.** The chip page carries twelve flows and an 18-slide tour.
    That is many sessions of comment, fix, republish.
 
-## What we need
+## What we built
 
-| Need | Form | Size |
-|---|---|---|
-| Design standards for the model | grow the `sharing` skill; split into files the skill points to, read on demand | the main lever |
-| Verify before showing | a skill rule: screenshot at 1280 and 390 with Shelley's browser tool | words only |
-| Lint at publish | checks in `share/`, printed by `shelley share publish` | small |
-| Saved looks | `shelley share look` storing a Markdown note per user | small |
-| Named parts | `data-part` honoured by `anchor.js` | small |
-| Maths, decks | optional scripts the service adds when the page marks itself | medium |
-| Full-window pages | drop the top spacer and move the pin button when a page fills the window | small; a bug today |
-| Images | a search-and-download recipe in the skill; generated art needs an image model | words, plus a model |
+| Need | Where |
+|---|---|
+| Design standards for the model | `shelley share guide [TOPIC]`, from `share/guide/*.md`: index, design, charts, interactive, decks, math, images, looks. The `sharing` skill sends the model there |
+| Verify before showing | a step in the guide: screenshot at 1280 and 390 px with the browser tool |
+| Lint at publish | `share/lint.go`; `publish` prints the warnings |
+| Saved looks | `shelley share look list\|show\|save\|delete`; readable by every user |
+| Named parts | `data-part` and `data-part-label`, honoured by `anchor.js`, which also follows pages that redraw |
+| Full-window pages | the page sits below the viewer's bar; the pin button moved into the bar |
+| Links to a view | the page's `location.hash` is mirrored into the viewer's address |
 
-Not needed: an MCP server. Shelley's agents already reach the service with
-`shelley share`. MCP would matter only for agents other than Shelley.
-Not `AGENTS.md` either: that is per project and always loaded; a skill is
-loaded when the task calls for it.
+Not built: maths and decks as service features (the guide gives
+self-contained patterns instead), image generation, and an MCP server.
+Shelley's agents reach the service with `shelley share`; MCP would matter
+only for other agents.

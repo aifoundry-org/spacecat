@@ -134,7 +134,7 @@ async function viewer(owner, slug) {
     app.replaceChildren(h("div", { class: "dash" }, h("h1", null, "🐚 Can't open this page"), h("p", { class: "me" }, e.message), h("a", { href: "/" }, "Your shared pages")));
     return;
   }
-  frame = h("iframe", { title: "Shared page", sandbox: "allow-scripts allow-forms allow-popups allow-downloads allow-modals" });
+  frame = h("iframe", { title: "Shared page", sandbox: "allow-scripts allow-forms allow-popups allow-downloads allow-modals", allow: "fullscreen; clipboard-write" });
   barEl = h("div", { class: "bar" });
   railEl = h("aside", { class: "rail hidden", "aria-label": "Comments" });
   overlayEl = h("div");
@@ -170,7 +170,7 @@ function render() {
   if (version !== S.shown) {
     S.shown = version;
     S.frameReady = false;
-    if (version) frame.src = `/c/@${S.art.owner}/${S.art.slug}/${version}/`;
+    if (version) frame.src = `/c/@${S.art.owner}/${S.art.slug}/${version}/${location.hash}`;
   }
   renderBar(); renderRail(); renderOverlay(); pushState();
 }
@@ -192,6 +192,8 @@ window.addEventListener("message", (e) => {
   if (m.type === "escape") { if (pop) closePop(); else setPin(false); }
   if (m.type === "open-thread") { S.rail = true; S.focus = m.id; render(); }
   if (m.type === "pin") pinComposer(m);
+  // The page keeps its view in its hash; mirror it so a copied link opens the same view.
+  if (m.type === "hash" && /^(#.*)?$/.test(m.hash)) history.replaceState(null, "", location.pathname + location.search + m.hash);
 });
 
 function setPin(on) { S.pin = on; render(); }
@@ -212,6 +214,8 @@ function renderBar() {
     a.listening && h("span", { class: "chip wide", title: "Mention @shelley in a comment and the conversation that made this page will get it." }, "🐚 @shelley listens"),
     h("span", { class: "spacer" }),
     a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, "v" + (S.viewing || a.version)),
+    a.version > 0 && h("button", { class: "icon" + (S.pin ? " on" : ""), title: "Pin a comment (C)", "aria-label": "Pin a comment", "aria-pressed": String(S.pin),
+      onclick: () => setPin(!S.pin) }, "📌"),
     h("button", { class: "icon", title: "Comments", "aria-label": `Comments, ${n} open`, onclick: () => { S.rail = !S.rail; render(); } },
       "💬", n > 0 && h("span", { class: "badge" }, n)),
     h("button", { class: "icon", title: "More", "aria-label": "More", onclick: moreMenu }, "⋯"),
@@ -230,7 +234,7 @@ async function rename() {
 }
 
 function copyLink(extra) {
-  navigator.clipboard.writeText(location.origin + location.pathname + (extra || "")).then(() => toast("Link copied"), () => toast(location.href));
+  navigator.clipboard.writeText(location.origin + location.pathname + (extra || location.hash)).then(() => toast("Link copied"), () => toast(location.href));
 }
 
 function moreMenu(e) {
@@ -332,8 +336,6 @@ function renderOverlay() {
       h("ul", null, st.done.map((d) => h("li", null, "✓ " + d))),
       h("p", { class: "sub" }, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} · this page fills in by itself`))));
   }
-  kids.push(h("button", { class: "fab" + (S.pin ? " on" : ""), title: "Pin a comment (C)", "aria-label": "Pin a comment", "aria-pressed": String(S.pin),
-    onclick: () => setPin(!S.pin) }, "📌"));
   put(overlayEl, kids);
 }
 

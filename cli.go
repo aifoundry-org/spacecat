@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"shelley.exe.dev/share/sharedb"
 )
 
 const cliUsage = `usage: shelley share <command>
@@ -38,6 +41,11 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   reply PAGE ID TEXT
   resolve PAGE ID
   delete PAGE
+  guide [TOPIC]               how to make a page worth sharing; read before building one
+  look list                   saved looks: notes on colours, fonts and tone
+  look show NAME|@owner/NAME
+  look save NAME FILE         FILE is a Markdown note; - reads standard input
+  look delete NAME
   link                        tie your browser's tailnet login to this account
   whoami
 `
@@ -47,6 +55,13 @@ func RunCLI(args []string) {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(os.Stderr, cliUsage)
 		os.Exit(2)
+	}
+	if args[0] == "guide" {
+		if err := printGuide(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "shelley share:", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := runCLI(context.Background(), NewClient(), args[0], args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "shelley share:", err)
@@ -226,6 +241,12 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		}
 		fmt.Printf("Published version %d of “%s”\n", a.Version, a.Title)
 		printArtifact(a)
+		for _, w := range a.Warnings {
+			fmt.Println("  ! " + w)
+		}
+		if len(a.Warnings) > 0 {
+			fmt.Println("Fix these and publish again before you show the page.")
+		}
 		if a.Access == "restricted" && *with == "" && a.Version == 1 {
 			fmt.Println("Only you can open it. Share with: shelley share grant " + a.Slug + " USER")
 		}
@@ -488,6 +509,66 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		}
 		fmt.Printf("Posted as #%d.\n", out.ID)
 		return nil
+
+	case "look":
+		pos := parse()
+		if len(pos) == 0 {
+			return fmt.Errorf("usage: shelley share look list|show|save|delete")
+		}
+		switch pos[0] {
+		case "list":
+			var looks []sharedb.Look
+			if err := c.Do(ctx, "GET", "/api/looks", nil, &looks); err != nil {
+				return err
+			}
+			for _, l := range looks {
+				first, _, _ := strings.Cut(strings.TrimSpace(strings.TrimLeft(l.Body, "# ")), "\n")
+				fmt.Printf("@%s/%s\t%s\n", l.Owner, l.Name, first)
+			}
+			if len(looks) == 0 {
+				fmt.Println("No looks saved. `shelley share guide looks` says how to write one.")
+			}
+			return nil
+		case "show":
+			if err := need(pos, 2, "show NAME|@owner/NAME"); err != nil {
+				return err
+			}
+			owner, name, ok := strings.Cut(strings.TrimPrefix(pos[1], "@"), "/")
+			if !ok {
+				owner, name = me.Name, pos[1]
+			}
+			var l sharedb.Look
+			if err := c.Do(ctx, "GET", "/api/looks/"+url.PathEscape(owner)+"/"+url.PathEscape(name), nil, &l); err != nil {
+				return err
+			}
+			fmt.Println(strings.TrimSpace(l.Body))
+			return nil
+		case "save":
+			if err := need(pos, 3, "save NAME FILE"); err != nil {
+				return err
+			}
+			var data []byte
+			var err error
+			if pos[2] == "-" {
+				data, err = io.ReadAll(os.Stdin)
+			} else {
+				data, err = os.ReadFile(pos[2])
+			}
+			if err != nil {
+				return err
+			}
+			if err := c.Do(ctx, "PUT", "/api/looks/"+url.PathEscape(pos[1]), map[string]string{"body": string(data)}, nil); err != nil {
+				return err
+			}
+			fmt.Printf("Saved @%s/%s. Every user of this machine can read it.\n", me.Name, pos[1])
+			return nil
+		case "delete":
+			if err := need(pos, 2, "delete NAME"); err != nil {
+				return err
+			}
+			return c.Do(ctx, "DELETE", "/api/looks/"+url.PathEscape(pos[1]), nil, nil)
+		}
+		return fmt.Errorf("usage: shelley share look list|show|save|delete")
 	}
 	fmt.Fprint(os.Stderr, cliUsage)
 	os.Exit(2)

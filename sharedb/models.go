@@ -55,6 +55,13 @@ type LinkCode struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+type Look struct {
+	Owner     string    `json:"owner"`
+	Name      string    `json:"name"`
+	Body      string    `json:"body"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type Migration struct {
 	Name      string    `json:"name"`
 	AppliedAt time.Time `json:"applied_at"`

@@ -5,7 +5,7 @@
   if (window.parent === window) return;
   const shell = location.origin; // the frame's URL is on the service's host
   const send = (m) => window.parent.postMessage({ shelleyShare: true, ...m }, shell);
-  const SEL = "h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,table,figure,img,svg,canvas,dt,dd,[data-block]";
+  const SEL = "h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,table,figure,img,svg,canvas,dt,dd,[data-block],[data-part]";
   let state = { pin: false, threads: [], markers: true };
 
   const hash = (s) => {
@@ -13,7 +13,7 @@
     for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
-  const textOf = (el) => (el.innerText || el.getAttribute("alt") || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ");
+  const textOf = (el) => (el.dataset.partLabel || el.getAttribute("aria-label") || el.getAttribute("alt") || el.innerText || el.textContent || "").trim().replace(/\s+/g, " ");
 
   // A block's name is its tag and a hash of its words, so it survives new
   // versions that leave the block alone.
@@ -21,6 +21,8 @@
     const seen = {};
     for (const el of document.querySelectorAll(SEL)) {
       if (el.closest("[data-share-chrome]")) continue;
+      // A part the author named keeps its comments when the page redraws it.
+      if (el.dataset.part) el.dataset.block = "part:" + el.dataset.part;
       if (el.dataset.block) { seen[el.dataset.block] = 1; continue; }
       if (el.matches("svg *, table p, table li, li p, blockquote p, figure img, figure svg")) continue;
       let id = el.tagName.toLowerCase() + "-" + hash(textOf(el).slice(0, 200));
@@ -37,7 +39,6 @@
   const style = document.createElement("style");
   style.dataset.shareChrome = "";
   style.textContent = `
-    body::before{content:"";display:block;height:68px}
     ::highlight(share-quote){background:#ffe58a;color:#1d1d1f}
     ::highlight(share-quote-done){background:#e9e7e1}
     .share-pin [data-block]{cursor:copy}
@@ -132,11 +133,13 @@
 
   document.addEventListener("click", (e) => {
     if (!state.pin || e.target.closest("[data-share-chrome]")) return;
-    if (e.target.closest("a,button,input,select,textarea,summary,label,[contenteditable]")) return;
     if (getSelection().toString().trim()) return;
     const el = blockOf(e.target);
     if (!el) return;
+    // Controls keep working in pin mode, unless the author named them as a part.
+    if (!el.dataset.part && e.target.closest("a,button,input,select,textarea,summary,label,[contenteditable]")) return;
     e.preventDefault();
+    e.stopPropagation();
     pin(el, "", el.getBoundingClientRect());
   }, true);
 
@@ -156,7 +159,15 @@
       el.classList.remove("share-flash"); void el.offsetWidth; el.classList.add("share-flash");
     }
   });
+  window.addEventListener("hashchange", () => send({ type: "hash", hash: location.hash }));
   new ResizeObserver(draw).observe(document.body);
+  // Pages that redraw themselves get their new blocks named and marked.
+  let queued = false;
+  new MutationObserver((records) => {
+    if (queued || records.every((r) => layer.contains(r.target))) return;
+    queued = true;
+    setTimeout(() => { queued = false; nameBlocks(); draw(); }, 250);
+  }).observe(document.body, { childList: true, subtree: true });
   nameBlocks();
   send({ type: "ready" });
 })();

@@ -271,3 +271,62 @@ func TestLinkTailnetLogin(t *testing.T) {
 		t.Fatalf("linked browser is %q", a.Role)
 	}
 }
+
+func TestLint(t *testing.T) {
+	good := `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T</title><style>main{max-width:700px;width:100%}</style></head><body><svg></svg><img src="img/a.png"><a href="https://x.test/">x</a><a href="#top">t</a></body></html>`
+	if got := lint(map[string][]byte{"index.html": []byte(good), "img/a.png": {1}}, "what it is"); len(got) != 0 {
+		t.Errorf("clean page: %q", got)
+	}
+	bad := `<html><body><div style="width:900px;border-left:4px solid red">` + strings.Repeat("word ", 500) +
+		`</div><script src="app.js"></script><img src="/abs.png"><img src="http://x.test/a.png"></body></html>`
+	got := strings.Join(lint(map[string][]byte{"index.html": []byte(bad)}, ""), "\n")
+	for _, want := range []string{"No description", "viewport", "<title>", "app.js is not among", "/abs.png starts with /", "plain http", "900px", "one side"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	prose := lint(map[string][]byte{"index.html": []byte("<p>" + strings.Repeat("word ", 500) + "</p>")}, "d")
+	if !strings.Contains(strings.Join(prose, "\n"), "500 words") {
+		t.Errorf("prose only: %q", prose)
+	}
+	if got := lint(map[string][]byte{"notes.md": []byte("# Hi")}, "d"); len(got) != 0 {
+		t.Errorf("markdown: %q", got)
+	}
+
+	w := newWorld(t)
+	a, _ := w.publish("ann", publishRequest{Slug: "p", Files: map[string][]byte{"index.html": []byte(bad)}})
+	if len(a.Warnings) == 0 {
+		t.Error("publish returned no warnings")
+	}
+}
+
+func TestLooks(t *testing.T) {
+	w := newWorld(t)
+	if res := w.call("ann", "PUT", "/api/looks/acme", map[string]string{"body": "# Acme\ngreen"}, nil); res.StatusCode != 200 {
+		t.Fatalf("save: %d", res.StatusCode)
+	}
+	var l struct{ Owner, Body string }
+	if res := w.call("bob", "GET", "/api/looks/ann/acme", nil, &l); res.StatusCode != 200 || l.Body != "# Acme\ngreen" {
+		t.Fatalf("bob reads ann's look: %d %+v", res.StatusCode, l)
+	}
+	if res := w.call("bob", "DELETE", "/api/looks/acme", nil, nil); res.StatusCode != 404 {
+		t.Errorf("bob deletes ann's look: %d", res.StatusCode)
+	}
+	if res := w.call("ann", "DELETE", "/api/looks/acme", nil, nil); res.StatusCode != 200 {
+		t.Errorf("ann deletes her look: %d", res.StatusCode)
+	}
+}
+
+func TestGuideTopicsExist(t *testing.T) {
+	index, err := guideFS.ReadFile("guide/index.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := guideFS.ReadDir("guide")
+	for _, e := range entries {
+		if n := strings.TrimSuffix(e.Name(), ".md"); n != "index" && !strings.Contains(string(index), "`"+n+"`") {
+			t.Errorf("guide %q is not listed in the index", n)
+		}
+	}
+}

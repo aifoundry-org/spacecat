@@ -154,6 +154,10 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("POST /api/link", s.handleMintLink)
 	api("GET /api/artifacts", s.handleList)
 	api("POST /api/artifacts", s.handlePublish)
+	api("GET /api/looks", s.handleLooks)
+	api("GET /api/looks/{owner}/{name}", s.handleLook)
+	api("PUT /api/looks/{name}", s.handleSaveLook)
+	api("DELETE /api/looks/{name}", s.handleDeleteLook)
 	api("GET /api/inbox", s.handleInbox)
 	api("POST /api/inbox/ack", s.handleInboxAck)
 	api("GET /api/a/{owner}/{slug}", s.handleGet)
@@ -290,6 +294,8 @@ type artifactJSON struct {
 	URL         string          `json:"url"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 	Grants      []sharedb.Grant `json:"grants,omitempty"`
+	// Warnings is advice on what was just published.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (artifactJSON, error) {
@@ -504,6 +510,9 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	d.Grants = nil
+	if len(req.Files) > 0 {
+		d.Warnings = lint(req.Files, a.Description)
+	}
 	writeJSON(w, 200, d)
 	return nil
 }

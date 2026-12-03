@@ -199,6 +199,23 @@ func (q *Queries) DeleteGrant(ctx context.Context, arg DeleteGrantParams) error 
 	return err
 }
 
+const deleteLook = `-- name: DeleteLook :execrows
+DELETE FROM looks WHERE owner = ? AND name = ?
+`
+
+type DeleteLookParams struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+}
+
+func (q *Queries) DeleteLook(ctx context.Context, arg DeleteLookParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteLook, arg.Owner, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteReaction = `-- name: DeleteReaction :exec
 DELETE FROM reactions WHERE comment_id = ? AND author = ? AND emoji = ?
 `
@@ -329,6 +346,27 @@ func (q *Queries) GetLink(ctx context.Context, login string) (string, error) {
 	var username string
 	err := row.Scan(&username)
 	return username, err
+}
+
+const getLook = `-- name: GetLook :one
+SELECT owner, name, body, updated_at FROM looks WHERE owner = ? AND name = ?
+`
+
+type GetLookParams struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+}
+
+func (q *Queries) GetLook(ctx context.Context, arg GetLookParams) (Look, error) {
+	row := q.db.QueryRowContext(ctx, getLook, arg.Owner, arg.Name)
+	var i Look
+	err := row.Scan(
+		&i.Owner,
+		&i.Name,
+		&i.Body,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getSeen = `-- name: GetSeen :one
@@ -544,6 +582,38 @@ func (q *Queries) ListLinksOf(ctx context.Context, username string) ([]string, e
 	return items, nil
 }
 
+const listLooks = `-- name: ListLooks :many
+SELECT owner, name, body, updated_at FROM looks ORDER BY owner, name
+`
+
+func (q *Queries) ListLooks(ctx context.Context) ([]Look, error) {
+	rows, err := q.db.QueryContext(ctx, listLooks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Look{}
+	for rows.Next() {
+		var i Look
+		if err := rows.Scan(
+			&i.Owner,
+			&i.Name,
+			&i.Body,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMentions = `-- name: ListMentions :many
 SELECT c.id, c.artifact_id, c.parent_id, c.author, c.agent, c.version, c.block, c.block_text, c.quote, c.body, c.resolved, c.asked, c.delivered, c.created_at, a.owner, a.slug, a.title, a.conversation_id
 FROM comments c JOIN artifacts a ON a.id = c.artifact_id
@@ -726,6 +796,22 @@ INSERT INTO migrations (name) VALUES (?)
 
 func (q *Queries) RecordMigration(ctx context.Context, name string) error {
 	_, err := q.db.ExecContext(ctx, recordMigration, name)
+	return err
+}
+
+const saveLook = `-- name: SaveLook :exec
+INSERT INTO looks (owner, name, body) VALUES (?, ?, ?)
+ON CONFLICT (owner, name) DO UPDATE SET body = excluded.body, updated_at = CURRENT_TIMESTAMP
+`
+
+type SaveLookParams struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+	Body  string `json:"body"`
+}
+
+func (q *Queries) SaveLook(ctx context.Context, arg SaveLookParams) error {
+	_, err := q.db.ExecContext(ctx, saveLook, arg.Owner, arg.Name, arg.Body)
 	return err
 }
 

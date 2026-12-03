@@ -124,3 +124,16 @@ UPDATE comments SET asked = TRUE WHERE id = ?;
 
 -- name: GetCommentByID :one
 SELECT * FROM comments WHERE id = ?;
+
+-- name: ListLooks :many
+SELECT * FROM looks ORDER BY owner, name;
+
+-- name: GetLook :one
+SELECT * FROM looks WHERE owner = ? AND name = ?;
+
+-- name: SaveLook :exec
+INSERT INTO looks (owner, name, body) VALUES (?, ?, ?)
+ON CONFLICT (owner, name) DO UPDATE SET body = excluded.body, updated_at = CURRENT_TIMESTAMP;
+
+-- name: DeleteLook :execrows
+DELETE FROM looks WHERE owner = ? AND name = ?;
