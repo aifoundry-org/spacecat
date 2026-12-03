@@ -60,7 +60,7 @@ func entry(names []string) string {
 
 // handleContent serves a published file to the frame inside the viewer.
 func (s *Server) handleContent(w http.ResponseWriter, r *http.Request) error {
-	a, _, err := s.load(r, roleView)
+	a, _, err := s.loadVersion(r, r.PathValue("version"))
 	if err != nil {
 		return err
 	}

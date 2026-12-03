@@ -132,7 +132,7 @@ async function dashboard() {
 // ===================== viewer =====================
 
 const S = {
-  path: "", me: null, art: null, threads: [], viewing: null, shown: null,
+  path: "", me: null, art: null, threads: [], viewing: undefined, shown: null,
   rail: false, pin: false, showResolved: false, focus: null, frameReady: false,
 };
 let frame, barEl, railEl, overlayEl, stage, composerBox;
@@ -205,9 +205,13 @@ async function pageCall(m) {
 function render() {
   document.title = S.art.title;
   document.body.classList.toggle("rail-open", S.rail);
+  if (S.viewing === undefined) S.viewing = S.art.draft && new URLSearchParams(location.search).has("draft") ? "draft" : null;
+  if (S.viewing === "draft" && !S.art.draft) S.viewing = null;
+  if (!S.art.version && S.art.draft) S.viewing = "draft"; // nothing else to show yet
   const version = S.viewing || S.art.version;
-  if (version !== S.shown) {
-    S.shown = version;
+  const shown = version + (S.viewing === "draft" ? S.art.draft.created_at : "");
+  if (shown !== S.shown) {
+    S.shown = shown;
     S.frameReady = false;
     if (version) frame.src = `/c/@${S.art.owner}/${S.art.slug}/${version}/${location.hash}`;
   }
@@ -256,7 +260,7 @@ function renderBar() {
     a.status && a.version > 0 && h("span", { class: "chip working wide", title: a.status.text }, h("span", { class: "dot" }), "Shelley is editing"),
     a.listening && h("span", { class: "chip wide", title: "Mention @shelley in a comment and the conversation that made this page will get it." }, "🐚 @shelley listens"),
     h("span", { class: "spacer" }),
-    a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, "v" + (S.viewing || a.version)),
+    a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, S.viewing === "draft" ? "draft" : "v" + (S.viewing || a.version)),
     a.records > 0 && h("button", { class: "chip", title: "What readers saved through this page", onclick: recordsDialog }, "📥 ", a.records, h("span", { class: "wide" }, a.records === 1 ? " answer" : " answers")),
     a.version > 0 && h("button", { class: "icon" + (S.pin ? " on" : ""), title: "Pin a comment (C)", "aria-label": "Pin a comment", "aria-pressed": String(S.pin),
       onclick: () => setPin(!S.pin) }, "📌"),
@@ -387,7 +391,21 @@ async function versionsMenu(e) {
 function renderOverlay() {
   const a = S.art;
   const kids = [];
-  if (S.viewing) {
+  const draftDo = (method, path, done) => api(method, S.path + path).then(() => { S.viewing = null; toast(done); return refresh(); }, fail);
+  const draftActions = () => [
+    h("button", { class: "link", onclick: () => draftDo("POST", "/draft/publish", "Published as a new version") }, a.version ? "Publish as v" + (a.version + 1) : "Publish"),
+    h("button", { class: "link muted", onclick: () => draftDo("DELETE", "/draft", "Draft discarded") }, "Discard")];
+  if (S.viewing === "draft") {
+    kids.push(h("div", { class: "banner draft", role: "status" },
+      h("span", null, h("b", null, "This is a draft"), ` by ${handle(a.draft.author)}${a.draft.agent ? "’s Shelley" : ""}, ${ago(a.draft.created_at)}. Only you and editors see it.`),
+      draftActions(),
+      a.version > 0 && h("button", { class: "link muted", onclick: () => { S.viewing = null; render(); } }, "Back to published")));
+  } else if (a.draft && !S.viewing) {
+    kids.push(h("div", { class: "banner draft", role: "status" },
+      h("span", null, h("b", null, "A draft is waiting"), ` · ${a.draft.message || "no note"} · ${a.draft.changed}`),
+      h("button", { class: "link", onclick: () => { S.viewing = "draft"; render(); } }, "Look at it"),
+      draftActions()));
+  } else if (S.viewing) {
     kids.push(h("div", { class: "banner", role: "status" },
       h("span", null, h("b", null, `Viewing v${S.viewing}`), ". Comments still apply to the latest version."),
       canEdit() && h("button", { class: "link", onclick: () => api("POST", S.path + "/restore", { version: S.viewing }).then(() => { S.viewing = null; toast("Restored as a new version"); }, fail) }, "Restore this version"),
@@ -397,7 +415,7 @@ function renderOverlay() {
       h("span", null, h("b", null, "Click"), " anything to pin a comment · ", h("b", null, "Select words"), " to quote them"),
       h("button", { class: "link", onclick: () => setPin(false) }, "Done")));
   }
-  if (a.version === 0) {
+  if (a.version === 0 && !a.draft) {
     const st = a.status || { text: "Getting started", done: [], since: a.updated_at };
     const secs = Math.max(0, Math.floor((Date.now() - new Date(st.since)) / 1000));
     kids.push(h("div", { class: "working-card" }, h("div", { class: "card" },

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -55,9 +54,14 @@ func (r repo) git(ctx context.Context, stdin []byte, env []string, args ...strin
 	return out, nil
 }
 
+func (r repo) exists() bool {
+	_, err := os.Stat(string(r))
+	return err == nil
+}
+
 // head is the newest commit, or "" for a page with no version yet.
 func (r repo) head(ctx context.Context) (string, error) {
-	if _, err := os.Stat(string(r)); errors.Is(err, fs.ErrNotExist) {
+	if !r.exists() {
 		return "", nil
 	}
 	out, err := r.git(ctx, nil, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/main")
@@ -113,7 +117,7 @@ func (r repo) file(ctx context.Context, commit, path string) (data []byte, ok bo
 // propose writes files as a commit on top of parent ("" for the first) and
 // returns it. Nothing points at the commit until advance accepts it.
 func (r repo) propose(ctx context.Context, parent string, files map[string][]byte, m meta, author Viewer, message string, when time.Time) (string, error) {
-	if parent == "" {
+	if !r.exists() {
 		if err := os.MkdirAll(filepath.Dir(string(r)), 0o700); err != nil {
 			return "", err
 		}

@@ -503,3 +503,57 @@ func TestPagesAreGitRepos(t *testing.T) {
 		t.Fatalf("repository survived its page: %v", err)
 	}
 }
+
+func TestDraft(t *testing.T) {
+	w := newWorld(t)
+	var a artifactJSON
+	w.call("alice", "POST", "/api/artifacts", publishRequest{Slug: "deck", Title: "Deck", Files: map[string][]byte{"index.md": []byte("one")}}, &a)
+	w.call("alice", "PUT", "/api/a/alice/deck/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+
+	w.call("alice", "POST", "/api/artifacts", publishRequest{Slug: "deck", Title: "Deck two", Draft: true, Message: "second pass",
+		Files: map[string][]byte{"index.md": []byte("two"), "more.md": []byte("more")}}, &a)
+	if a.Version != 1 || a.Draft == nil || a.Draft.Message != "second pass" || !strings.Contains(a.Draft.Changed, "2 files changed") {
+		t.Fatalf("after draft: %+v %+v", a, a.Draft)
+	}
+	var seen artifactJSON
+	w.call("bob", "GET", "/api/a/alice/deck", nil, &seen)
+	if seen.Draft != nil || seen.Title != "Deck" {
+		t.Fatalf("a viewer sees the draft: %+v", seen)
+	}
+	if code := w.call("bob", "GET", "/c/@alice/deck/draft/", nil, nil).StatusCode; code != 403 {
+		t.Fatalf("viewer read the draft: %d", code)
+	}
+	if code := w.call("alice", "GET", "/c/@alice/deck/draft/more.md", nil, nil).StatusCode; code != 200 {
+		t.Fatalf("owner cannot read the draft: %d", code)
+	}
+	if code := w.call("alice", "POST", "/api/artifacts", publishRequest{Slug: "deck", Title: "Deck two", Draft: true,
+		Files: map[string][]byte{"index.md": []byte("two"), "more.md": []byte("more")}}, nil).StatusCode; code != 409 {
+		t.Fatalf("same draft again: %d", code)
+	}
+	if code := w.call("alice", "POST", "/api/a/alice/deck/draft/publish", nil, nil).StatusCode; code != 403 {
+		t.Fatalf("an agent published a draft: %d", code)
+	}
+	a = artifactJSON{}
+	w.do(Viewer{Name: "alice"}, false, nil, "POST", "/api/a/alice/deck/draft/publish", nil, &a)
+	if a.Version != 2 || a.Draft != nil || a.Title != "Deck two" {
+		t.Fatalf("after publishing the draft: %+v", a)
+	}
+	w.call("alice", "POST", "/api/artifacts", publishRequest{Slug: "deck", Draft: true, Files: map[string][]byte{"index.md": []byte("three")}}, &a)
+	a = artifactJSON{}
+	w.call("alice", "DELETE", "/api/a/alice/deck/draft", nil, &a)
+	if a.Draft != nil || a.Version != 2 {
+		t.Fatalf("after discarding: %+v", a)
+	}
+
+	// A page may start as a draft, and the list can be narrowed to a conversation.
+	w.call("alice", "POST", "/api/artifacts", publishRequest{Slug: "fresh", Title: "Fresh", Draft: true, ConversationID: "c1",
+		Files: map[string][]byte{"index.md": []byte("x")}}, &a)
+	if a.Version != 0 || a.Draft == nil {
+		t.Fatalf("fresh draft: %+v", a)
+	}
+	var list []artifactJSON
+	w.call("alice", "GET", "/api/artifacts?conversation=c0,c1", nil, &list)
+	if len(list) != 1 || list[0].Slug != "fresh" || list[0].Conversation != "c1" {
+		t.Fatalf("by conversation: %+v", list)
+	}
+}

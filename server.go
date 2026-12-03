@@ -178,6 +178,8 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("POST /api/a/{owner}/{slug}/status", s.handleStatus)
 	api("GET /api/a/{owner}/{slug}/versions", s.handleVersions)
 	api("POST /api/a/{owner}/{slug}/restore", s.handleRestore)
+	api("POST /api/a/{owner}/{slug}/draft/publish", s.handlePublishDraft)
+	api("DELETE /api/a/{owner}/{slug}/draft", s.handleDiscardDraft)
 	api("GET /api/a/{owner}/{slug}/files/{path...}", s.handleFile)
 	api("PUT /api/a/{owner}/{slug}/grants", s.handleSetGrant)
 	api("DELETE /api/a/{owner}/{slug}/grants/{principal}", s.handleDeleteGrant)
@@ -299,6 +301,15 @@ func (s *Server) load(r *http.Request, need int) (sharedb.Artifact, int, error) 
 	return a, role, nil
 }
 
+// loadVersion is load for reading a version: anyone who can view reads the
+// published ones, and those who can edit read the draft.
+func (s *Server) loadVersion(r *http.Request, spec string) (sharedb.Artifact, int, error) {
+	if spec == "draft" {
+		return s.load(r, roleEdit)
+	}
+	return s.load(r, roleView)
+}
+
 // --- artifacts ---
 
 type artifactJSON struct {
@@ -314,10 +325,13 @@ type artifactJSON struct {
 	People      []string        `json:"people"` // the owner and those it is shared with
 	Status      json.RawMessage `json:"status,omitempty"`
 	Listening   bool            `json:"listening"`
-	Comments    int             `json:"open_comments"`
-	URL         string          `json:"url"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	Grants      []sharedb.Grant `json:"grants,omitempty"`
+	// Conversation is the Shelley conversation that published the page; only its owner sees it.
+	Conversation string          `json:"conversation_id,omitempty"`
+	Draft        *draftJSON      `json:"draft,omitempty"` // for those who may edit
+	Comments     int             `json:"open_comments"`
+	URL          string          `json:"url"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+	Grants       []sharedb.Grant `json:"grants,omitempty"`
 	// Warnings is advice on what was just published.
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -331,11 +345,27 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 	if a.Status != "" {
 		out.Status = json.RawMessage(a.Status)
 	}
-	vs, err := s.store.repo(a).versions(ctx)
+	repo := s.store.repo(a)
+	vs, err := repo.versions(ctx)
 	if err != nil {
 		return out, err
 	}
 	out.Version = int64(len(vs))
+	if role >= roleEdit {
+		draft, err := repo.draft(ctx)
+		if err != nil {
+			return out, err
+		}
+		if draft != "" {
+			against := ""
+			if len(vs) > 0 {
+				against = vs[len(vs)-1].Commit
+			}
+			if out.Draft, err = repo.describeDraft(ctx, draft, against); err != nil {
+				return out, err
+			}
+		}
+	}
 	comments, err := s.store.q.ListComments(ctx, a.ID)
 	if err != nil {
 		return out, err
@@ -359,6 +389,7 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 	}
 	if role == roleOwner {
 		out.Grants = grants
+		out.Conversation = a.ConversationID
 	}
 	return out, nil
 }
@@ -385,8 +416,16 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// ?conversation=ID,ID keeps the pages those conversations published.
+	var from []string
+	if c := r.URL.Query().Get("conversation"); c != "" {
+		from = strings.Split(c, ",")
+	}
 	out := []artifactJSON{}
 	for _, a := range rows {
+		if from != nil && (a.Owner != v.Name || !slices.Contains(from, a.ConversationID)) {
+			continue
+		}
 		role, err := role(r.Context(), s.store.q, v, a)
 		if err != nil {
 			return err
@@ -432,6 +471,8 @@ type publishRequest struct {
 	Files          map[string][]byte `json:"files"` // path -> content; empty opens a "working on it" page
 	// Replace publishes even over a version the caller has not read.
 	Replace bool `json:"replace"`
+	// Draft proposes the files as the page's draft, for a person to publish.
+	Draft bool `json:"draft"`
 }
 
 const maxPublish = 64 << 20
@@ -514,6 +555,9 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 				return errf(400, "bad_request", "No files to publish.")
 			}
 			return nil
+		}
+		if req.Draft {
+			return s.proposeDraft(ctx, a, v, req)
 		}
 		repo := s.store.repo(a)
 		latest, err := s.latest(ctx, a)
@@ -803,6 +847,13 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) error {
 
 // version returns the numbered version, or the newest for "" or "latest".
 func (s *Server) version(ctx context.Context, a sharedb.Artifact, spec string) (version, error) {
+	if spec == "draft" {
+		draft, err := s.store.repo(a).draft(ctx)
+		if err == nil && draft == "" {
+			err = errf(404, "not_found", "@%s/%s has no draft.", a.Owner, a.Slug)
+		}
+		return version{Commit: draft}, err
+	}
 	vs, err := s.store.repo(a).versions(ctx)
 	if err != nil {
 		return version{}, err
@@ -821,7 +872,7 @@ func (s *Server) version(ctx context.Context, a sharedb.Artifact, spec string) (
 
 // handleFile returns one published file as it was uploaded.
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) error {
-	a, _, err := s.load(r, roleView)
+	a, _, err := s.loadVersion(r, r.URL.Query().Get("version"))
 	if err != nil {
 		return err
 	}

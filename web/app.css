@@ -46,6 +46,7 @@ button.chip:hover{border-color:var(--accent);color:var(--accent)}
 
 .banner{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:19;background:var(--amber);border:1px solid var(--amber-line);
   border-radius:999px;padding:7px 16px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);font-size:13px;max-width:calc(100vw - 24px)}
+.banner.draft{width:max-content;background:#eef4ff;border-color:#b9cdf5;flex-wrap:wrap;justify-content:center;border-radius:18px}
 .hint{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:19;background:#1d1d1f;color:#fff;border-radius:999px;
   padding:8px 16px;display:flex;gap:12px;align-items:center;box-shadow:var(--shadow);font-size:13px;white-space:nowrap}
 .hint .link{color:#b9b9ff}

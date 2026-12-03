@@ -167,6 +167,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		fl.StringVar(&req.Description, "description", "", "one line on what this is")
 		fl.StringVar(&req.Message, "m", "", "what changed in this version")
 		fl.BoolVar(&req.Replace, "replace", false, "overwrite a version you have not read")
+		fl.BoolVar(&req.Draft, "draft", false, "propose it as the page's draft, for a person to publish")
 		to := fl.String("to", "", "an existing page to publish a new version of, e.g. @owner/slug")
 		with := fl.String("with", "", "users to share with, comma separated; USER:edit lets them publish too")
 		everyone := fl.Bool("everyone", false, "let everyone who can reach the service view it")
@@ -239,7 +240,11 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 				return err
 			}
 		}
-		fmt.Printf("Published version %d of “%s”\n", a.Version, a.Title)
+		if req.Draft {
+			fmt.Printf("Saved a draft of “%s” (%s). It is not published: a person reviews and publishes it at\n", a.Title, a.Draft.Changed)
+		} else {
+			fmt.Printf("Published version %d of “%s”\n", a.Version, a.Title)
+		}
 		printArtifact(a)
 		for _, w := range a.Warnings {
 			fmt.Println("  ! " + w)
