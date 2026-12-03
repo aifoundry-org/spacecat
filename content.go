@@ -14,6 +14,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
+	gmhtml "github.com/yuin/goldmark/renderer/html"
 )
 
 // contentCSP confines a shared page. The sandbox directive gives it an
@@ -24,7 +25,10 @@ const contentCSP = "sandbox allow-scripts allow-forms allow-popups allow-downloa
 	"default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; " +
 	"form-action 'none'; base-uri 'none'"
 
-var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithParserOptions(parser.WithAutoHeadingID()))
+// Markdown may carry HTML (<details>, say): what it becomes is confined
+// exactly as a published HTML page is.
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithParserOptions(parser.WithAutoHeadingID()),
+	goldmark.WithRendererOptions(gmhtml.WithUnsafe()))
 
 const (
 	pageTag   = `<script src="/static/page.js"></script>`
@@ -133,10 +137,15 @@ main{max-width:760px;margin:0 auto;padding:16px 24px 120px}
 h1,h2,h3{line-height:1.25;margin:1.6em 0 .5em}h1{font-size:2em;margin-top:0}
 a{color:#5b5bd6}
 code{font:13.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#f0eee9;padding:.15em .35em;border-radius:5px}
-pre{background:#f0eee9;padding:14px 16px;border-radius:12px;overflow:auto}pre code{background:none;padding:0}
+pre{background:#f0eee9;padding:14px 16px;border-radius:12px;overflow:auto;max-height:420px}pre code{background:none;padding:0}
+details{border:1px solid #e3e0d9;border-radius:10px;margin:.5em 0;background:#fff}
+summary{cursor:pointer;padding:7px 12px;font-size:14px;color:#55534e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details[open]>summary{border-bottom:1px solid #e3e0d9}
+details>:not(summary){margin-left:12px;margin-right:12px}
 blockquote{margin:1em 0;padding:.1em 1em;border-left:3px solid #d9d6cf;color:#55534e}
 table{border-collapse:collapse}th,td{border:1px solid #e3e0d9;padding:6px 12px;text-align:left}
 img{max-width:100%%}hr{border:0;border-top:1px solid #e3e0d9;margin:2em 0}
 @media (prefers-color-scheme:dark){body{background:#17171a;color:#e8e6e3}code,pre{background:#26262b}
-th,td,hr{border-color:#34343a}blockquote{border-color:#44444b;color:#a8a6a1}a{color:#9b9bf5}}
+details{background:#1e1e22}summary{color:#a8a6a1}
+th,td,hr,details,details[open]>summary{border-color:#34343a}blockquote{border-color:#44444b;color:#a8a6a1}a{color:#9b9bf5}}
 </style></head><body><main>%s</main>%s</body></html>`

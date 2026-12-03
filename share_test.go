@@ -154,7 +154,7 @@ func TestVersionsAndConflict(t *testing.T) {
 func TestContentIsSandboxed(t *testing.T) {
 	w := newWorld(t)
 	w.publish("ann", publishRequest{Slug: "doc", Files: map[string][]byte{
-		"index.html": []byte("<body><p>hi</p></body>"), "notes.md": []byte("# Notes\n\n<script>alert(1)</script>\n"), "evil.svg": []byte("<svg/>"),
+		"index.html": []byte("<body><p>hi</p></body>"), "notes.md": []byte("# Notes\n\n<details><summary>more</summary>\n\n*inside*\n\n</details>\n"), "evil.svg": []byte("<svg/>"),
 	}})
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -171,7 +171,7 @@ func TestContentIsSandboxed(t *testing.T) {
 	if body := get("/c/@ann/doc/1/").Body.String(); body != `<script src="/static/page.js"></script><body><p>hi</p><script src="/static/anchor.js"></script></body>` {
 		t.Errorf("html: %s", body)
 	}
-	if body := get("/c/@ann/doc/1/notes.md").Body.String(); !strings.Contains(body, "<h1") || strings.Contains(body, "<script>alert") {
+	if body := get("/c/@ann/doc/1/notes.md").Body.String(); !strings.Contains(body, "<h1") || !strings.Contains(body, "<details><summary>more</summary>") || !strings.Contains(body, "<em>inside</em>") {
 		t.Errorf("markdown: %s", body)
 	}
 
