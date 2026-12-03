@@ -209,7 +209,8 @@ function renderBar() {
     h("button", { class: "title", title: canEdit() ? "Rename" : a.title, onclick: canEdit() ? rename : null }, a.title),
     h("span", { class: "owner" }, handle(a.owner)),
     h("button", { class: "chip", title: "Who can open this. Opens sharing.", onclick: shareDialog },
-      a.access === "everyone" ? "🌐 Everyone here" : (a.grants?.length || a.role !== "owner") ? "👥 Shared" : "🔒 Private"),
+      ...(a.access === "everyone" ? ["🌐", "Everyone here"] : (a.grants?.length || a.role !== "owner") ? ["👥", "Shared"] : ["🔒", "Private"])
+        .map((t, i) => i ? h("span", { class: "wide" }, t) : t)),
     a.status && a.version > 0 && h("span", { class: "chip working wide", title: a.status.text }, h("span", { class: "dot" }), "Shelley is editing"),
     a.listening && h("span", { class: "chip wide", title: "Mention @shelley in a comment and the conversation that made this page will get it." }, "🐚 @shelley listens"),
     h("span", { class: "spacer" }),

@@ -109,3 +109,12 @@ export SHELLEY_SHARE_SOCKET=/tmp/share/share.sock
 acting as USER. It is for testing only: it trusts anyone who can connect.
 
 SQL lives in `share/schema` and `share/query`; `go generate ./share` runs sqlc.
+
+## Pages worth opening
+
+`shelley share guide` prints what Shelley's agents are told about building a
+page: structure, charts, interactive pages, decks, maths, images. `publish`
+answers with warnings about common mistakes. `shelley share look save NAME
+FILE` stores a house style that every user's Shelley can follow. See
+[sharing-authoring.md](sharing-authoring.md); an example built this way is
+[examples/sharing-architecture.html](examples/sharing-architecture.html).

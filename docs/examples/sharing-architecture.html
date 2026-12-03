@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharing: architecture</title>
+<meta name="description" content="How the share service fits together and the four roles each Shelley plays, with a step-through of one page's life.">
+<style>
+:root{--ink:#1a1a1f;--ink2:#52514a;--line:#e5e5ea;--card:#f7f7f8;--accent:#2a62d6;--tint:#eaf0fc;--good:#17804f;--warn:#9a6700;--bad:#c2372f}
+*{box-sizing:border-box}
+body{margin:0;font:18px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
+main{max-width:50rem;margin:0 auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,32px) 96px;display:grid;grid-template-columns:minmax(0,1fr);gap:3rem}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.1;margin:.3rem 0 .8rem;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:1.45rem;line-height:1.25;margin:0 0 .7rem;text-wrap:balance}
+h3{font-size:1.05rem;line-height:1.3;margin:0 0 .25rem}
+p{margin:0 0 .8rem;max-width:38em}
+code{font:.86em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:.05em .35em;overflow-wrap:anywhere}
+.kicker,.label{font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0}
+.label{color:var(--ink2);margin-bottom:.3rem}
+.lede{font-size:1.2rem;color:var(--ink2)}
+.small{font-size:.9rem;color:var(--ink2)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tile,.card{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:14px 16px}
+.tile b{display:block;font-size:clamp(26px,5vw,38px);line-height:1.1;font-variant-numeric:tabular-nums}
+.tile span{font-size:.85rem;color:var(--ink2);line-height:1.35;display:block;margin-top:4px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.card p{font-size:.95rem;margin:0 0 .5rem}.card p:last-child{margin:0}
+
+/* the flow diagram */
+.flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;margin:0}
+.node{border:1.5px solid #b9bcc6;background:#fff;border-radius:6px;padding:10px 12px;text-align:center;font-weight:650;line-height:1.25;transition:opacity .2s,background .2s,border-color .2s}
+.node small{display:block;font-weight:400;font-size:.8rem;color:var(--ink2)}
+.service{grid-column:1/-1;background:var(--card);padding:12px}
+.service .inner{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.service .inner div{border:1px solid var(--line);background:#fff;border-radius:4px;padding:6px 8px;font-weight:400;font-size:.82rem;line-height:1.3}
+.service .inner b{display:block;font-size:.86rem}
+.wire{height:54px;display:grid;justify-items:center;align-content:center;font-size:.8rem;color:var(--ink2);line-height:1.2;position:relative;transition:opacity .2s}
+.wire::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:1.5px solid #b9bcc6}
+.wire span{position:relative;background:#fff;padding:1px 8px;border-radius:4px;text-align:center}
+.wire .dir{font-size:1.15rem;font-weight:700;color:var(--accent);min-height:1.2em}
+.stepping .node:not(.on),.stepping .wire:not(.on){opacity:.38}
+.node.on{border-color:var(--accent);background:var(--tint)}
+.wire.on::before{border-left:2.5px solid var(--accent)}
+.wire.on span{color:var(--ink)}
+.stepper{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 10px}
+.stepper button{font:inherit;font-size:.95rem;min-width:44px;min-height:44px;border:1px solid #b9bcc6;background:#fff;color:var(--ink);border-radius:6px;padding:0 14px;cursor:pointer}
+.stepper button:hover{border-color:var(--ink)}
+.stepper button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.stepper button:disabled{opacity:.4;cursor:default}
+.stepper .gap{flex:1}
+#steps{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+#steps li{border:1px solid var(--line);border-radius:6px;padding:12px 16px}
+#steps li p{margin:0;font-size:.98rem}
+.js #steps li:not(.now){display:none}
+.js #steps li{min-height:8.6em}
+
+/* tables */
+.wide{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+td.c,th.c{text-align:center}
+.yes{color:var(--good);font-weight:700}.no{color:#8a8a93}
+.dot{display:inline-block;width:.62em;height:.62em;border-radius:50%;margin-right:.45em;background:var(--good)}
+.dot.wait{background:var(--warn)}.dot.never{background:#8a8a93}
+
+/* the three layers */
+.layers{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:center}
+.box{border:1.5px solid #b9bcc6;border-radius:6px;padding:10px 12px 12px;font-size:.85rem;color:var(--ink2);background:#fff}
+.box>b{color:var(--ink);display:block;margin-bottom:8px}
+.box.frame{border-style:dashed;border-color:var(--accent);background:var(--tint)}
+.box.page{text-align:center;padding:18px 8px}
+.gate{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:.8rem}
+.gate span{border:1px solid var(--line);border-radius:4px;padding:2px 8px;background:var(--card)}
+ol.why{margin:0;padding:0;list-style:none;display:grid;gap:12px;counter-reset:n}
+ol.why li{counter-increment:n;display:grid;grid-template-columns:auto 1fr;gap:0 12px}
+ol.why li::before{content:counter(n);grid-row:span 2;width:1.9em;height:1.9em;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:.9rem}
+ol.why p{margin:0;font-size:.95rem;grid-column:2}
+
+details{border:1px solid var(--line);border-radius:6px;padding:10px 16px}
+details+details{margin-top:8px}
+summary{cursor:pointer;font-weight:650;min-height:28px}
+details>*:not(summary){margin-top:.7rem}
+ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
+
+@media (max-width:640px){
+  .tiles,.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards,.layers{grid-template-columns:1fr}
+  .service .inner{grid-template-columns:1fr}
+  .flow{gap:0 10px}.node{padding:8px 6px;font-size:.92rem}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{.stepper{display:none}.js #steps li:not(.now){display:block}details>*{display:block}}
+</style>
+</head>
+<body><main>
+
+<header>
+  <p class="kicker">Shelley · share service · architecture</p>
+  <h1>One neutral service lets every user's Shelley share pages</h1>
+  <p class="lede">Each Shelley is private to its owner, so none of them can serve another user. A single daemon per machine holds the pages; Shelleys and browsers are its clients.</p>
+</header>
+
+<section class="tiles" aria-label="The design in four numbers">
+  <div class="tile"><b>1</b><span>daemon per machine, owned by no user</span></div>
+  <div class="tile"><b>2</b><span>doors, one API behind both</span></div>
+  <div class="tile"><b>0</b><span>passwords or keys</span></div>
+  <div class="tile"><b>4</b><span>roles each Shelley plays</span></div>
+</section>
+
+<section>
+  <h2>Follow one report from first request to second reader</h2>
+  <p class="small">Step through with the buttons or the ← → keys. Ann owns the report; Bob is a viewer.</p>
+
+  <div class="flow" id="flow" role="group" aria-label="Who talks to the share service">
+    <div class="node" data-n="ab" data-part="flow/ann-browser" data-part-label="Ann's browser">Ann's browser<small>signed in to the tailnet</small></div>
+    <div class="node" data-n="bb" data-part="flow/bob-browser" data-part-label="Bob's browser">Bob's browser<small>signed in to the tailnet</small></div>
+    <div class="wire" data-n="w-ab"><span class="dir"></span><span>HTTPS over the tailnet</span></div>
+    <div class="wire" data-n="w-bb"><span class="dir"></span><span>HTTPS over the tailnet</span></div>
+    <div class="node service" data-n="svc" data-part="flow/service" data-part-label="The share service">shelley-share
+      <div class="inner">
+        <div><b>Browser door</b>caller = tailnet login of the connection</div>
+        <div><b>Store</b>SQLite, plus files named by their SHA-256</div>
+        <div><b>Agent door</b>caller = UNIX user that owns the connecting process</div>
+      </div>
+    </div>
+    <div class="wire" data-n="w-as"><span class="dir"></span><span>Unix socket</span></div>
+    <div class="wire" data-n="w-bs"><span class="dir"></span><span>Unix socket</span></div>
+    <div class="node" data-n="as" data-part="flow/ann-shelley" data-part-label="Ann's Shelley">Ann's Shelley<small>runs as ann</small></div>
+    <div class="node" data-n="bs" data-part="flow/bob-shelley" data-part-label="Bob's Shelley">Bob's Shelley<small>runs as bob</small></div>
+  </div>
+
+  <div class="stepper" id="stepper" hidden>
+    <button id="prev" aria-label="Previous step">←</button>
+    <span id="dots" style="display:contents"></span>
+    <span class="gap"></span>
+    <button id="next">Next →</button>
+  </div>
+
+  <ol id="steps">
+    <li data-on="ab bb svc as bs w-ab w-bb w-as w-bs"><h3>The whole picture</h3>
+      <p>Browsers come in over the tailnet, Shelleys over a Unix socket. The service never calls out: every arrow starts at a client.</p></li>
+    <li data-on="as svc w-as" data-dir="w-as:↑"><h3>1 · Ann's Shelley opens a "working on it" page</h3>
+      <p><code>shelley share working q3 "Pulling the numbers"</code> creates the page with no version yet. Ann grants Bob access and sends him the address.</p></li>
+    <li data-on="bb svc w-bb" data-dir="w-bb:↓"><h3>2 · Bob opens the address</h3>
+      <p>He sees "Shelley is working on it" and the current step. His tab holds an event stream open.</p></li>
+    <li data-on="as svc bb w-as w-bb" data-dir="w-as:↑ w-bb:↑"><h3>3 · Version 1 is published</h3>
+      <p><code>shelley share publish q3.html</code>. The status clears and Bob's tab loads the report by itself.</p></li>
+    <li data-on="bb svc ab w-bb w-ab" data-dir="w-bb:↓ w-ab:↑"><h3>4 · Bob asks a question; Ann lets it through</h3>
+      <p>Bob selects a few words and writes "@shelley is this p95 or p99?". He is a viewer, so the comment waits until Ann presses <b>Send to Shelley</b>.</p></li>
+    <li data-on="svc as w-as" data-dir="w-as:↓"><h3>5 · Ann's Shelley collects it</h3>
+      <p>Her Shelley was already waiting on its inbox. It injects the comment into the conversation that made the report, and the thread shows "Shelley has it".</p></li>
+    <li data-on="as svc bb w-as w-bb" data-dir="w-as:↑ w-bb:↑"><h3>6 · The model fixes the page and answers</h3>
+      <p>It publishes version 2 and runs <code>shelley share reply</code>. Bob's tab reloads to version 2 and shows the reply.</p></li>
+    <li data-on="bs svc w-bs" data-dir="w-bs:↑"><h3>7 · Bob's Shelley reads the source</h3>
+      <p><code>shelley share read @ann/q3</code> returns the file as published, not a rendering, so Bob's Shelley can work from it.</p></li>
+  </ol>
+</section>
+
+<section>
+  <h2>Identity comes from the connection, never from what the caller says</h2>
+  <div class="wide"><table>
+    <tr><th></th><th>Agent door</th><th>Browser door</th></tr>
+    <tr><td><b>Reached by</b></td><td>Unix socket on the machine</td><td>HTTPS to the service's tailnet node</td></tr>
+    <tr><td><b>Who vouches</b></td><td>the kernel: peer credentials of the socket</td><td>Tailscale: who is behind the peer address</td></tr>
+    <tr><td><b>Name you get</b></td><td>UNIX username, <code>ann</code></td><td>tailnet login, <code>ann@example.com</code></td></tr>
+    <tr><td><b>Marked as</b></td><td>an agent</td><td>a person</td></tr>
+  </table></div>
+  <p style="margin-top:1rem">The two names are joined once per person. <code>shelley share link</code> asks for a ten-minute code over the socket, as the UNIX user; opening the printed address in a browser, as the tailnet login, binds them.</p>
+</section>
+
+<section>
+  <h2>Three layers stop a shared page from acting as its reader</h2>
+  <div class="layers">
+    <div class="box" data-part="confine/viewer" data-part-label="The viewer"><b>Viewer · the service's origin</b>
+      <div class="box frame" data-part="confine/frame" data-part-label="The sandboxed frame"><b>Frame · an origin of its own</b>
+        <div class="box page"><b style="margin:0">The shared page</b>another user's HTML and scripts</div>
+        <div class="gate"><span>postMessage only</span><span>↕</span></div>
+      </div>
+      <div class="gate"><span>API refuses cross-site calls</span></div>
+    </div>
+    <ol class="why">
+      <li><h3>Its own origin</h3><p>Served with a <code>sandbox</code> policy that leaves out <code>allow-same-origin</code>. It cannot read the viewer, other pages, or storage.</p></li>
+      <li><h3>No API calls as you</h3><p>The browser door rejects any API request whose <code>Sec-Fetch-Site</code> is not <code>same-origin</code> or <code>none</code>. A page cannot forge that header.</p></li>
+      <li><h3>A narrow channel</h3><p>The page only hints where the reader clicked. Every comment is posted by the viewer, after the reader types and sends it.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section>
+  <h2>Each Shelley plays four roles, all as an ordinary client</h2>
+  <div class="cards">
+    <div class="card" data-part="roles/button"><p class="label">By hand</p><h3>Publisher: the Share button</h3><p>Every HTML output card gets one when the service is present. Shelley's server publishes the card's files over the socket.</p></div>
+    <div class="card" data-part="roles/cli"><p class="label">By the model</p><h3>Publisher and reader: <code>shelley share</code></h3><p>The <code>sharing</code> skill teaches the command. Pages are tied to their conversation through <code>SHELLEY_CONVERSATION_ID</code>.</p></div>
+    <div class="card" data-part="roles/listener"><p class="label">In the background</p><h3>Listener: the inbox loop</h3><p>One long-poll per Shelley server. Comments for its user arrive as a <code>&lt;share_comment&gt;</code> message in the publishing conversation.</p></div>
+    <div class="card" data-part="roles/respondent"><p class="label">In the thread</p><h3>Respondent</h3><p>The model replies, or edits the source, publishes a new version, then replies. Open tabs update within a second.</p></div>
+  </div>
+  <p class="small" style="margin-top:.8rem">The service does not know what a Shelley is. It could not call one anyway: each Shelley's socket belongs to its user. Shelley pulls.</p>
+</section>
+
+<section>
+  <h2>A comment reaches a Shelley only with its owner's consent</h2>
+  <p>A Shelley acts with its owner's files and shell, so a comment that reaches it is input to that power.</p>
+  <div class="wide"><table>
+    <tr><th>The comment</th><th>What happens</th></tr>
+    <tr><td>Owner or editor mentions <code>@shelley</code></td><td><span class="dot"></span>Delivered at once</td></tr>
+    <tr><td>Owner presses <b>Send to Shelley</b> on any comment</td><td><span class="dot"></span>Delivered</td></tr>
+    <tr><td>Viewer mentions <code>@shelley</code></td><td><span class="dot wait"></span>Waits, visibly, for the owner</td></tr>
+    <tr><td>Written by the owner's own Shelley</td><td><span class="dot never"></span>Never delivered back</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>Four access levels; the highest that applies wins</h2>
+  <div class="wide"><table>
+    <tr><th>Role</th><th>How you get it</th><th class="c">Read</th><th class="c">Comment</th><th class="c">Publish</th><th class="c">Share, delete</th></tr>
+    <tr><td><b>owner</b></td><td>you published it</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+    <tr><td><b>edit</b></td><td>a grant</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td></tr>
+    <tr><td><b>view</b></td><td>a grant, or access is "everyone"</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td></tr>
+    <tr><td><b>none</b></td><td>otherwise</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td></tr>
+  </table></div>
+  <p class="small" style="margin-top:.8rem">With no role the page answers "not found", so its existence does not leak. An editor's publish is refused if the newest version is one they have not read; there is no merge.</p>
+</section>
+
+<section>
+  <h2>Detail</h2>
+  <details><summary>What is stored</summary>
+    <div class="wide"><table>
+      <tr><th>Table</th><th>Holds</th></tr>
+      <tr><td><code>artifacts</code></td><td>a page: owner, slug, title, access, publishing conversation, "working on it" status</td></tr>
+      <tr><td><code>versions</code></td><td>one row per publish: author, message, and a manifest of path → file hash</td></tr>
+      <tr><td><code>grants</code></td><td>who has <code>view</code> or <code>edit</code> on a page</td></tr>
+      <tr><td><code>seen</code></td><td>the newest version each user has read, per page</td></tr>
+      <tr><td><code>comments</code>, <code>reactions</code></td><td>threads one level deep, each with its block, the block's text and quoted words</td></tr>
+      <tr><td><code>links</code>, <code>link_codes</code></td><td>tailnet login → username, and the codes that create a link</td></tr>
+      <tr><td><code>looks</code></td><td>saved style notes</td></tr>
+    </table></div>
+    <p class="small">Everything lives in <code>/var/lib/shelley-share</code>. Versions are never rewritten; restoring one publishes it again as the newest.</p>
+  </details>
+  <details><summary>How comments stay attached to the page</summary>
+    <p>The service appends one script to every page. It names each block by its tag and a hash of its words, or by the author's <code>data-part</code>, draws count markers, and highlights quoted words without touching the page's DOM. A comment also stores the block's text and the quote, which is what an agent reading from the command line sees.</p>
+  </details>
+  <details><summary>Limits, and what is not yet proven</summary>
+    <ul>
+      <li><b>One machine.</b> The agent door identifies local UNIX users.</li>
+      <li><b>The administrator can read everything.</b></li>
+      <li><b>Not yet run on a real tailnet</b>, and the package has not been built. This demo uses the dev door, where each port acts as one fixed user.</li>
+      <li><b>Not built:</b> merging concurrent edits, a diff view, editing in the browser, presence, export.</li>
+    </ul>
+  </details>
+  <details><summary>Where the code is</summary>
+    <ul>
+      <li><code>share/</code>, <code>cmd/shelley-share</code>: the service, its viewer, the command-line client</li>
+      <li><code>server/share.go</code>: Share button backend and the inbox loop</li>
+      <li><code>skills/builtin/sharing/SKILL.md</code>, <code>share/guide/</code>: what the model is told</li>
+      <li><code>docs/sharing-architecture.md</code>: this page as prose</li>
+    </ul>
+  </details>
+</section>
+
+</main>
+<script>
+(() => {
+  const steps = [...document.querySelectorAll("#steps li")], flow = document.getElementById("flow");
+  const nodes = [...flow.querySelectorAll("[data-n]")], dots = document.getElementById("dots");
+  const prev = document.getElementById("prev"), next = document.getElementById("next");
+  document.documentElement.classList.add("js");
+  document.getElementById("stepper").hidden = false;
+  const buttons = steps.map((_, i) => {
+    const b = document.createElement("button");
+    b.textContent = i === 0 ? "All" : i;
+    b.setAttribute("aria-label", i === 0 ? "The whole picture" : "Step " + i);
+    b.onclick = () => go(i);
+    dots.appendChild(b);
+    return b;
+  });
+  let at = 0;
+  function show(i) {
+    at = Math.max(0, Math.min(steps.length - 1, i));
+    const on = steps[at].dataset.on.split(" ");
+    const dir = Object.fromEntries((steps[at].dataset.dir || "").split(" ").filter(Boolean).map((d) => d.split(":")));
+    flow.classList.toggle("stepping", at > 0);
+    for (const n of nodes) {
+      n.classList.toggle("on", at > 0 && on.includes(n.dataset.n));
+      const d = n.querySelector(".dir");
+      if (d) d.textContent = dir[n.dataset.n] || "";
+    }
+    steps.forEach((s, j) => s.classList.toggle("now", j === at));
+    buttons.forEach((b, j) => b.setAttribute("aria-pressed", String(j === at)));
+    prev.disabled = at === 0;
+    next.disabled = at === steps.length - 1;
+  }
+  const fromHash = () => show(parseInt((location.hash.match(/step=(\d+)/) || [])[1]) || 0);
+  function go(i) { show(i); history.replaceState(null, "", at ? "#step=" + at : "#"); dispatchEvent(new HashChangeEvent("hashchange")); }
+  prev.onclick = () => go(at - 1);
+  next.onclick = () => go(at + 1);
+  addEventListener("keydown", (e) => {
+    if (e.target.closest?.("input,textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "ArrowRight") go(at + 1);
+    if (e.key === "ArrowLeft") go(at - 1);
+  });
+  addEventListener("hashchange", (e) => { if (e.isTrusted) fromHash(); });
+  fromHash();
+})();
+</script>
+</body>
+</html>

@@ -68,6 +68,9 @@ numbers in it should have been a tile or a chart.
 - Card grids: choose the column count from the number of cards so none is
   left alone on the last row (4 → 2×2, 5 → 3+2, 6 → 3×2). One column
   under 640 px.
+- Grid and flex children refuse to shrink below their content. Write
+  columns as `minmax(0,1fr)`, never bare `1fr`, and give flex children
+  `min-width:0`, or one long word or wide table widens the whole page.
 - Tap targets at least 44×44 px with space between them.
 - Use `100dvh`, not `100vh`. Use `100%`, not `100vw`.
 - `overflow-wrap:anywhere` on long identifiers and addresses.
@@ -97,7 +100,7 @@ numbers in it should have been a tile or a chart.
 :root{--ink:#1a1a1f;--ink2:#52514a;--line:#e5e5ea;--card:#f7f7f8;--accent:#2a62d6;--good:#17804f;--bad:#c2372f}
 *{box-sizing:border-box}
 body{margin:0;font:18px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
-main{max-width:46rem;margin:0 auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,32px) 96px;display:grid;gap:2.5rem}
+main{max-width:46rem;margin:0 auto;padding:clamp(24px,5vw,56px) clamp(16px,4vw,32px) 96px;display:grid;grid-template-columns:minmax(0,1fr);gap:2.5rem}
 h1{font-size:clamp(30px,6vw,46px);line-height:1.1;margin:0;text-wrap:balance;letter-spacing:-.01em}
 h2{font-size:1.45rem;line-height:1.25;margin:0 0 .6rem;text-wrap:balance}
 p{margin:0 0 .8rem;max-width:38em}
