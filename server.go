@@ -168,6 +168,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("DELETE /api/looks/{name}", s.handleDeleteLook)
 	api("GET /api/inbox", s.handleInbox)
 	api("POST /api/inbox/ack", s.handleInboxAck)
+	api("POST /api/inbox/done", s.handleInboxDone)
 	api("GET /api/a/{owner}/{slug}", s.handleGet)
 	api("PATCH /api/a/{owner}/{slug}", s.handlePatch)
 	api("DELETE /api/a/{owner}/{slug}", s.handleDelete)
@@ -308,6 +309,7 @@ type artifactJSON struct {
 	Version     int64           `json:"version"`
 	Records     int64           `json:"records"`
 	Shared      bool            `json:"shared"` // with at least one named person
+	People      []string        `json:"people"` // the owner and those it is shared with
 	Status      json.RawMessage `json:"status,omitempty"`
 	Listening   bool            `json:"listening"`
 	Comments    int             `json:"open_comments"`
@@ -350,10 +352,24 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 		return out, err
 	}
 	out.Shared = len(grants) > 0
+	out.People = []string{a.Owner}
+	for _, g := range grants {
+		out.People = append(out.People, g.Principal)
+	}
 	if role == roleOwner {
 		out.Grants = grants
 	}
 	return out, nil
+}
+
+// people lists who a page is for: its owner and those it is shared with.
+func (s *Server) people(ctx context.Context, a sharedb.Artifact) ([]string, error) {
+	grants, err := s.store.q.ListGrants(ctx, a.ID)
+	out := []string{a.Owner}
+	for _, g := range grants {
+		out = append(out, g.Principal)
+	}
+	return out, err
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {

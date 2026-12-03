@@ -184,3 +184,15 @@ SELECT DISTINCT author FROM comments WHERE id = sqlc.arg(thread) OR parent_id = 
 
 -- name: CountUnseenNotices :one
 SELECT COUNT(*) FROM notices WHERE recipient = ? AND actor = ? AND kind = ? AND artifact_id = ? AND NOT seen;
+
+-- name: MarkThreadAnswered :exec
+UPDATE comments SET answered = TRUE WHERE asked AND (comments.id = sqlc.arg(thread) OR parent_id = sqlc.arg(thread));
+
+-- name: MarkConversationAnswered :exec
+-- The conversation's turn ended: whatever it had been given, it is done with.
+UPDATE comments SET answered = TRUE
+WHERE asked AND delivered AND NOT answered
+  AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ? AND a.conversation_id = ?);
+
+-- name: ListConversationArtifacts :many
+SELECT id FROM artifacts WHERE owner = ? AND conversation_id = ?;

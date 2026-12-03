@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -403,5 +404,52 @@ func TestRecordsAndNotices(t *testing.T) {
 	}
 	if res := w.call("ann", "DELETE", one, nil, nil); res.StatusCode != 204 {
 		t.Fatalf("owner delete: %d", res.StatusCode)
+	}
+}
+
+func TestAnsweredAndNamedPeople(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "doc", ConversationID: "c1", Files: onePage("<p>one</p>")})
+	w.call("ann", "PUT", "/api/a/ann/doc/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+	w.call("ann", "PUT", "/api/a/ann/doc/grants", map[string]string{"principal": "cat", "role": "edit"}, nil)
+	same := map[string]string{"Sec-Fetch-Site": "same-origin"}
+	threads := func() (out []commentJSON) {
+		w.call("ann", "GET", "/api/a/ann/doc/comments", nil, &out)
+		return out
+	}
+
+	// Shelley's reply in the thread answers what the thread asked.
+	var c1, c2 commentJSON
+	w.do(Viewer{Name: "cat"}, true, same, "POST", "/api/a/ann/doc/comments", map[string]any{"body": "@shelley add a title, and tell @bob and @nobody"}, &c1)
+	w.do(Viewer{Name: "cat"}, true, same, "POST", "/api/a/ann/doc/comments", map[string]any{"body": "@shelley and a footer"}, &c2)
+	w.call("ann", "POST", "/api/inbox/ack", map[string]int64{"id": c1.ID}, nil)
+	w.call("ann", "POST", "/api/inbox/ack", map[string]int64{"id": c2.ID}, nil)
+	if got := threads(); got[0].Answered || got[1].Answered {
+		t.Fatalf("answered before any answer: %+v", got)
+	}
+	w.call("ann", "POST", "/api/a/ann/doc/comments", map[string]any{"parent_id": c1.ID, "body": "done"}, nil)
+	if got := threads(); !got[0].Answered || got[1].Answered {
+		t.Fatalf("after the reply: %v %v", got[0].Answered, got[1].Answered)
+	}
+	// The end of the conversation's turn settles the rest; only the owner's Shelley may say so.
+	w.call("bob", "POST", "/api/inbox/done", map[string]string{"conversation_id": "c1"}, nil)
+	if threads()[1].Answered {
+		t.Fatal("bob ended ann's turn")
+	}
+	w.call("ann", "POST", "/api/inbox/done", map[string]string{"conversation_id": "c1"}, nil)
+	if !threads()[1].Answered {
+		t.Fatal("turn ended, still unanswered")
+	}
+
+	// Someone named with @ hears of it; the page says who can be named.
+	var notices []Notice
+	w.call("bob", "GET", "/api/notices", nil, &notices)
+	if len(notices) != 2 || notices[0].Kind != "mention" && notices[1].Kind != "mention" {
+		t.Fatalf("bob's notices: %+v", notices)
+	}
+	var a artifactJSON
+	w.call("bob", "GET", "/api/a/ann/doc", nil, &a)
+	if !slices.Equal(a.People, []string{"ann", "bob", "cat"}) {
+		t.Fatalf("people: %v", a.People)
 	}
 }

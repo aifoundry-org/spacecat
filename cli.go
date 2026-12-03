@@ -579,7 +579,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		}
 		for _, n := range notices {
 			fmt.Printf("%s  %s\n  %s\n", n.CreatedAt.Local().Format(time.DateTime), n.Text(), n.URL)
-			if n.Kind == "comment" || n.Kind == "reply" {
+			if n.Kind == "comment" || n.Kind == "reply" || n.Kind == "mention" {
 				fmt.Printf("  %s\n", n.Body)
 			}
 		}

@@ -18,7 +18,7 @@ import (
 // Notice is one such event.
 type Notice struct {
 	ID        int64     `json:"id"`
-	Kind      string    `json:"kind"` // comment | reply | shared | record
+	Kind      string    `json:"kind"` // comment | reply | mention | shared | record
 	Actor     string    `json:"actor"`
 	Agent     bool      `json:"agent"`
 	Owner     string    `json:"owner"`
@@ -41,6 +41,8 @@ func (n Notice) Text() string {
 		return who + " commented on “" + n.Title + "”"
 	case "reply":
 		return who + " replied on “" + n.Title + "”"
+	case "mention":
+		return who + " mentioned you on “" + n.Title + "”"
 	case "shared":
 		return who + " shared “" + n.Title + "” with you"
 	default:

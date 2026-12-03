@@ -146,3 +146,16 @@ table.records tr:last-child td{border-bottom:0}
 .news h2{margin:0;font-size:15px}
 .news .item{border:0;padding:8px 0}
 a.btn{text-decoration:none;color:inherit}
+
+/* mentions and the working line */
+.pop.mentions{width:auto;min-width:240px;max-width:340px;padding:6px;z-index:60}
+.mentions button{display:flex;align-items:center;gap:8px}
+.mentions button.on{background:var(--soft)}
+.mentions .sub{margin-left:auto;padding-left:12px;font-size:12px;white-space:nowrap}
+.avatar.shell{background:var(--accent-soft)}
+.shelley-working{display:flex;align-items:center;gap:6px;margin-top:10px;padding:7px 10px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:600}
+.dots{display:inline-flex;gap:3px;margin-left:2px}
+.dots i{width:5px;height:5px;border-radius:50%;background:currentColor;animation:dot 1.2s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.dots i{animation:none}}

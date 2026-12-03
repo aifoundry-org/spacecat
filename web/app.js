@@ -98,7 +98,7 @@ document.addEventListener("keydown", (e) => {
 
 async function dashboard() {
   const [me, list, notices] = await Promise.all([api("GET", "/me"), api("GET", "/artifacts"), api("GET", "/notices")]);
-  const said = (n) => (n.agent ? "🐚 " : "") + ({ comment: "commented on", reply: "replied on", shared: "shared with you", record: "answered" })[n.kind];
+  const said = (n) => (n.agent ? "🐚 " : "") + ({ comment: "commented on", reply: "replied on", mention: "mentioned you on", shared: "shared with you", record: "answered" })[n.kind];
   document.title = "Shared pages";
   app.replaceChildren(h("div", { class: "dash" },
     h("h1", null, "🐚 Shared pages"),
@@ -113,7 +113,7 @@ async function dashboard() {
         avatar(n.actor),
         h("div", { class: "main" },
           h("div", { class: "t" }, h("b", null, handle(n.actor)), " ", said(n), " ", h("b", null, n.title)),
-          n.kind !== "shared" && n.kind !== "record" && h("div", { class: "d" }, n.body)),
+          n.body && n.kind !== "shared" && n.kind !== "record" && h("div", { class: "d" }, n.body)),
         h("span", { class: "sub" }, ago(n.created_at))))),
     list.length === 0 && h("p", { class: "empty" }, "Nothing here yet. Ask Shelley to “share this page”, or press Share on a page it shows you."),
     list.map((a) => h("a", { class: "item", href: `/@${a.owner}/${a.slug}` },
@@ -150,7 +150,8 @@ async function viewer(owner, slug) {
   railEl = h("aside", { class: "rail hidden", "aria-label": "Comments" });
   overlayEl = h("div");
   stage = h("div", { class: "stage" }, frame, railEl);
-  composerBox = h("textarea", { rows: 1, placeholder: "Comment on the page… @shelley asks the agent", "aria-label": "Comment on the whole page" });
+  composerBox = h("textarea", { rows: 1, placeholder: "Comment on the page…", "aria-label": "Comment on the whole page" });
+  mentions(composerBox);
   composerBox.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post({ body: composerBox.value }).then(() => { composerBox.value = ""; }); }
   });
@@ -414,13 +415,69 @@ function renderOverlay() {
 
 async function post(c) {
   if (!c.body.trim()) return;
-  try { await api("POST", S.path + "/comments", c); } catch (e) { fail(e); throw e; }
+  try {
+    const made = await api("POST", S.path + "/comments", c);
+    await refresh();
+    S.focus = made.parent_id || made.id; // show it, and Shelley working on it
+    renderRail();
+  } catch (e) { fail(e); throw e; }
+}
+
+// Typing @ in a comment box offers the page's Shelley and its people.
+let mentionList;
+function mentions(box) {
+  let at = -1, pick = 0, shown = [];
+  const close = () => { mentionList?.remove(); mentionList = null; at = -1; };
+  const choose = (c) => {
+    const end = box.selectionStart;
+    box.setRangeText("@" + c.name + " ", at, end, "end");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    close();
+  };
+  const draw = () => {
+    mentionList?.remove();
+    const r = box.getBoundingClientRect();
+    mentionList = h("div", { class: "pop menu mentions", role: "listbox", "aria-label": "Mention" },
+      shown.map((c, i) => h("button", { role: "option", "aria-selected": String(i === pick), class: i === pick ? "on" : "",
+        onmousedown: (e) => { e.preventDefault(); choose(c); } },
+      c.agent ? h("span", { class: "avatar shell" }, "🐚") : avatar(c.name), h("b", null, "@" + c.name), h("span", { class: "sub" }, c.note))));
+    document.body.append(mentionList);
+    const hgt = mentionList.offsetHeight;
+    mentionList.style.left = Math.max(8, Math.min(r.left, innerWidth - mentionList.offsetWidth - 8)) + "px";
+    mentionList.style.top = (r.top - hgt - 6 > 8 ? r.top - hgt - 6 : r.bottom + 6) + "px";
+  };
+  box.addEventListener("input", () => {
+    const m = /(^|[\s(])@([\w.@-]*)$/.exec(box.value.slice(0, box.selectionStart));
+    if (!m) return close();
+    at = box.selectionStart - m[2].length - 1;
+    const all = [
+      S.art.listening && { name: "shelley", agent: true, note: S.art.role === "view" ? `once ${handle(S.art.owner)} agrees` : "this page's agent" },
+      ...[...new Set([...S.art.people, ...S.threads.flatMap((t) => [t, ...t.replies]).map((c) => c.author)])]
+        .filter((n) => n !== S.me.name).map((n) => ({ name: n, note: n === S.art.owner ? "owner" : S.art.people.includes(n) ? "can open this page" : "commented here" })),
+    ].filter(Boolean);
+    shown = all.filter((c) => c.name.toLowerCase().startsWith(m[2].toLowerCase()));
+    if (!shown.length) return close();
+    pick = Math.min(pick, shown.length - 1);
+    draw();
+  });
+  box.addEventListener("keydown", (e) => {
+    if (!mentionList || at < 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") pick = (pick + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
+    else if (e.key === "Enter" || e.key === "Tab") choose(shown[pick]);
+    else if (e.key === "Escape") close();
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (mentionList) draw();
+  });
+  box.addEventListener("blur", close);
 }
 
 function pinComposer(m) {
   const fr = frame.getBoundingClientRect();
   const rect = { left: fr.left + m.rect.left, right: fr.left + Math.max(m.rect.right, m.rect.left + 340), top: fr.top + m.rect.top, bottom: fr.top + m.rect.bottom };
   const box = h("textarea", { rows: 2, placeholder: "Comment… @shelley asks the agent", autofocus: true, "aria-label": "Comment" });
+  mentions(box);
   const send = () => post({ block: m.block, block_text: m.blockText, quote: m.quote, body: box.value }).then(() => { closePop(); S.rail = true; setPin(false); });
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   openPop(h("div", { class: "pop pin-composer" },
@@ -445,7 +502,7 @@ function commentEl(c, thread) {
       c === thread && h("button", { class: "link muted", onclick: () => copyLink("?comment=" + c.id) }, "Copy link"),
       (c.author === S.me.name || S.art.role === "owner") && h("button", { class: "link muted", onclick: () => api("DELETE", `${S.path}/comments/${c.id}`).catch(fail) }, "Delete"),
       // Shelley acts with its owner's powers, so a reader's request waits for the owner.
-      c.asked && h("span", { class: "sub", title: c.delivered ? "The conversation that made this page has it" : "Waiting for that conversation to pick it up" }, c.delivered ? "🐚 Shelley has it" : "🐚 sending…"),
+      c.asked && c.answered && h("span", { class: "sub", title: "The conversation that made this page took this and finished" }, "🐚 Shelley took it"),
       !c.asked && S.art.listening && S.art.role === "owner" && !(c.agent && c.author === S.art.owner)
         && h("button", { class: "link", onclick: () => api("POST", `${S.path}/comments/${c.id}/ask`).catch(fail) }, "Send to Shelley"),
       !c.asked && S.art.listening && S.art.role !== "owner" && c.body.includes("@shelley")
@@ -455,7 +512,9 @@ function commentEl(c, thread) {
 const drafts = new Map(); // thread id -> reply being typed, kept across redraws
 
 function threadEl(t) {
-  const reply = h("textarea", { rows: 1, placeholder: "Reply…", "aria-label": "Reply", value: drafts.get(t.id) || "" });
+  const reply = h("textarea", { rows: 1, placeholder: "Reply… @ names a person or Shelley", "aria-label": "Reply", value: drafts.get(t.id) || "" });
+  mentions(reply);
+  const asked = [t, ...t.replies].filter((c) => c.asked && !c.answered);
   reply.addEventListener("input", () => drafts.set(t.id, reply.value));
   reply.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); drafts.delete(t.id); post({ parent_id: t.id, body: reply.value }); }
@@ -467,6 +526,8 @@ function threadEl(t) {
     h("span", { class: "blk" }, "ON"), h("q", null, t.quote || t.block_text || t.block), "↗"),
     commentEl(t, t),
     t.replies.length > 0 && h("div", { class: "replies" }, t.replies.map((r) => commentEl(r, t))),
+    asked.length > 0 && h("div", { class: "shelley-working", role: "status" }, "🐚 ",
+      asked.some((c) => c.delivered) ? "Shelley is working" : "Reaching Shelley", h("span", { class: "dots", "aria-hidden": "true" }, h("i"), h("i"), h("i"))),
     h("div", { style: "margin-top:8px" }, reply));
 }
 

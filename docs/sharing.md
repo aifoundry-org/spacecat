@@ -132,3 +132,11 @@ answers with warnings about common mistakes. `shelley share look save NAME
 FILE` stores a house style that every user's Shelley can follow. See
 [sharing-authoring.md](sharing-authoring.md); an example built this way is
 [examples/sharing-architecture.html](examples/sharing-architecture.html).
+
+## Naming people and Shelley in a comment
+
+Typing `@` in any comment box lists the page's Shelley and the people the page
+is for (its owner, those it is shared with, and anyone who has commented). A
+named person gets a notice. While a comment meant for Shelley is unanswered the
+thread shows "Shelley is working…"; it clears when Shelley replies in the
+thread or the conversation's turn ends (`POST /api/inbox/done`).

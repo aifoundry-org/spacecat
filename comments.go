@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ type commentJSON struct {
 	Resolved  bool           `json:"resolved"`
 	Asked     bool           `json:"asked"`     // meant for the page's Shelley
 	Delivered bool           `json:"delivered"` // and that Shelley has it
+	Answered  bool           `json:"answered"`  // and has replied or finished
 	CreatedAt time.Time      `json:"created_at"`
 	Reactions []reactionJSON `json:"reactions"`
 	Replies   []commentJSON  `json:"replies"`
@@ -42,7 +44,7 @@ type commentJSON struct {
 func commentOf(c sharedb.Comment) commentJSON {
 	return commentJSON{
 		ID: c.ID, ParentID: c.ParentID, Author: c.Author, Agent: c.Agent, Version: c.Version,
-		Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body, Resolved: c.Resolved, Asked: c.Asked, Delivered: c.Delivered,
+		Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body, Resolved: c.Resolved, Asked: c.Asked, Delivered: c.Delivered, Answered: c.Answered,
 		CreatedAt: c.CreatedAt, Reactions: []reactionJSON{}, Replies: []commentJSON{},
 	}
 }
@@ -89,6 +91,9 @@ func (s *Server) handleComments(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, threads)
 	return nil
 }
+
+// mentionRE finds @name and @login@example.com in a comment.
+var mentionRE = regexp.MustCompile(`(?:^|[^\w@.])@([\w.-]+(?:@[\w.-]+)?)`)
 
 func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) error {
 	a, role, err := s.load(r, roleView)
@@ -147,8 +152,28 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 			return err
 		}
 		to = append(to, authors...)
+		// The page's Shelley replying is its answer to what the thread asked.
+		if v.Agent && v.Name == a.Owner {
+			if err := s.store.q.MarkThreadAnswered(ctx, *c.ParentID); err != nil {
+				return err
+			}
+		}
 	}
 	if err := s.tell(r, a, kind, &c.ID, c.Body, to...); err != nil {
+		return err
+	}
+	// People with access who are named with @ hear of it too.
+	people, err := s.people(ctx, a)
+	if err != nil {
+		return err
+	}
+	var named []string
+	for _, m := range mentionRE.FindAllStringSubmatch(c.Body, -1) {
+		if slices.Contains(people, m[1]) && !slices.Contains(to, m[1]) {
+			named = append(named, m[1])
+		}
+	}
+	if err := s.tell(r, a, "mention", &c.ID, c.Body, named...); err != nil {
 		return err
 	}
 	s.notify(artifactKey(a.ID), ownerKey(a.Owner))
@@ -320,6 +345,30 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
+}
+
+// handleInboxDone is a Shelley saying that a conversation's turn ended:
+// the comments it was given are dealt with, replied to or not.
+func (s *Server) handleInboxDone(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		return errf(400, "bad_request", "%v", err)
+	}
+	arg := sharedb.MarkConversationAnsweredParams{Owner: viewerOf(r).Name, ConversationID: req.ConversationID}
+	if err := s.store.q.MarkConversationAnswered(r.Context(), arg); err != nil {
+		return err
+	}
+	ids, err := s.store.q.ListConversationArtifacts(r.Context(), sharedb.ListConversationArtifactsParams(arg))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		s.notify(artifactKey(id))
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (s *Server) handleInboxAck(w http.ResponseWriter, r *http.Request) error {

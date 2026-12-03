@@ -36,6 +36,7 @@ type Comment struct {
 	Asked      bool      `json:"asked"`
 	Delivered  bool      `json:"delivered"`
 	CreatedAt  time.Time `json:"created_at"`
+	Answered   bool      `json:"answered"`
 }
 
 type Grant struct {
