@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -137,6 +138,11 @@ func writeErr(w http.ResponseWriter, err error) {
 
 type ctxKey struct{}
 
+func viewerName(r *http.Request) string {
+	v, _ := r.Context().Value(ctxKey{}).(Viewer)
+	return v.Name
+}
+
 func viewerOf(r *http.Request) Viewer { return r.Context().Value(ctxKey{}).(Viewer) }
 
 // Handler returns the HTTP handler for one door. browser says whether the
@@ -147,6 +153,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if err := fn(w, r); err != nil {
+				slog.Warn("request refused", "method", r.Method, "path", r.URL.Path, "viewer", viewerName(r), "error", err)
 				writeErr(w, err)
 			}
 		})
@@ -217,6 +224,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 			// their requests are cross-site, and are refused here.
 			site := r.Header.Get("Sec-Fetch-Site")
 			if site != "same-origin" && site != "none" {
+				slog.Warn("cross-site request refused", "method", r.Method, "path", r.URL.Path, "sec-fetch-site", site, "user-agent", r.UserAgent())
 				writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
 				return
 			}
