@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -176,6 +177,15 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("DELETE /api/a/{owner}/{slug}/comments/{id}", s.handleDeleteComment)
 	api("POST /api/a/{owner}/{slug}/comments/{id}/reactions", s.handleReact)
 	api("POST /api/a/{owner}/{slug}/comments/{id}/ask", s.handleAsk)
+	api("GET /api/a/{owner}/{slug}/records", s.handleRecords)
+	api("POST /api/a/{owner}/{slug}/records", s.handleCreateRecord)
+	api("PATCH /api/a/{owner}/{slug}/records/{id}", s.handleUpdateRecord)
+	api("DELETE /api/a/{owner}/{slug}/records/{id}", s.handleDeleteRecord)
+	api("POST /api/a/{owner}/{slug}/seen", s.handleSeen)
+	api("GET /api/notices", s.handleNotices)
+	api("POST /api/notices/seen", s.handleSeen)
+	api("GET /api/notices/push", s.handleNoticePush)
+	api("POST /api/notices/pushed", s.handleNoticePushed)
 	api("GET /c/{owner}/{slug}/{version}/{path...}", s.handleContent)
 	api("GET /link", s.handleLink)
 
@@ -288,6 +298,8 @@ type artifactJSON struct {
 	Access      string          `json:"access"`
 	Role        string          `json:"role"`
 	Version     int64           `json:"version"`
+	Records     int64           `json:"records"`
+	Shared      bool            `json:"shared"` // with at least one named person
 	Status      json.RawMessage `json:"status,omitempty"`
 	Listening   bool            `json:"listening"`
 	Comments    int             `json:"open_comments"`
@@ -322,10 +334,16 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 			out.Comments++
 		}
 	}
+	if out.Records, err = s.store.q.CountRecords(ctx, a.ID); err != nil {
+		return out, err
+	}
+	grants, err := s.store.q.ListGrants(ctx, a.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Shared = len(grants) > 0
 	if role == roleOwner {
-		if out.Grants, err = s.store.q.ListGrants(ctx, a.ID); err != nil {
-			return out, err
-		}
+		out.Grants = grants
 	}
 	return out, nil
 }
@@ -393,6 +411,8 @@ type publishRequest struct {
 
 const maxPublish = 64 << 20
 
+var metaDescription = regexp.MustCompile(`(?i)<meta\s+name=["']description["']\s+content="([^"]*)"`)
+
 func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
 	var req publishRequest
@@ -411,6 +431,15 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 	for p := range req.Files {
 		if !fs.ValidPath(p) || p == "." {
 			return errf(400, "bad_request", "Bad file path %q: use relative paths inside the page's folder.", p)
+		}
+	}
+	if req.Description == "" {
+		names := map[string]string{}
+		for p := range req.Files {
+			names[p] = ""
+		}
+		if m := metaDescription.FindSubmatch(req.Files[entry(names)]); m != nil {
+			req.Description = html.UnescapeString(string(m[1]))
 		}
 	}
 	ctx := r.Context()
@@ -786,6 +815,9 @@ func (s *Server) handleSetGrant(w http.ResponseWriter, r *http.Request) error {
 		return errf(400, "bad_request", "Name a user of this host or a tailnet login other than the owner, with role view or edit.")
 	}
 	if err := s.store.q.SetGrant(r.Context(), g); err != nil {
+		return err
+	}
+	if err := s.tell(r, a, "shared", nil, g.Role, g.Principal); err != nil {
 		return err
 	}
 	s.notify(artifactKey(a.ID))

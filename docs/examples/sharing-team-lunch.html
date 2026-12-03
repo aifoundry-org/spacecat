@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team lunch, Friday</title>
+<meta name="description" content="Say whether you are coming on Friday and vote for the place.">
+<style>
+:root{--bg:#fbfaf8;--ink:#1d1d1f;--muted:#6b6963;--line:#e3e0d9;--panel:#fff;--accent:#5b5bd6;--accent-ink:#fff;--soft:#eeeefb}
+@media (prefers-color-scheme:dark){:root{--bg:#17171a;--ink:#e8e6e3;--muted:#a09e99;--line:#34343a;--panel:#1f1f23;--accent:#9b9bf5;--accent-ink:#17171a;--soft:#2a2a45}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:720px;margin:0 auto;padding:20px 20px 96px}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.1;margin:0}
+h2{font-size:18px;margin:0 0 4px}
+.lede{color:var(--muted);margin:6px 0 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 12px}
+.options{display:grid;gap:8px}
+.opt{position:relative;display:flex;align-items:center;gap:10px;min-height:52px;width:100%;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+.opt .fill{position:absolute;inset:0 auto 0 0;background:var(--soft);transition:width .3s}
+.opt>*:not(.fill){position:relative}
+.opt[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.opt .name{font-weight:600;flex:1}
+.opt .who{color:var(--muted);font-size:14px}
+.opt .n{font-variant-numeric:tabular-nums;font-weight:700;min-width:1.5em;text-align:right}
+form{display:grid;gap:12px}
+fieldset{border:0;padding:0;margin:0;display:flex;gap:8px;flex-wrap:wrap}
+.pick{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.pick:has(input:checked){border-color:var(--accent);background:var(--soft)}
+label.field{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+input[type=text],select{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;width:100%}
+button.send{min-height:44px;padding:0 20px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer;justify-self:start}
+[data-share-note]{margin:0;font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+.tile b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:14px}
+#list{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+#list li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+#list .tag{font-size:13px;padding:1px 8px;border-radius:999px;background:var(--soft)}
+.empty{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Team lunch, Friday 12:30</h1>
+    <p class="lede">Say if you are coming and vote for the place. Everyone who can open this page sees the answers.</p>
+  </header>
+
+  <section class="tiles" data-part="totals" data-part-label="Totals">
+    <div class="tile"><b id="yes">0</b><span>coming</span></div>
+    <div class="tile"><b id="no">0</b><span>can't make it</span></div>
+    <div class="tile"><b id="lead">–</b><span>leading place</span></div>
+  </section>
+
+  <section class="card" data-part="poll" data-part-label="Vote for the place">
+    <h2>Where?</h2>
+    <p class="sub">One vote each. Press another to change it.</p>
+    <div class="options" id="poll"></div>
+  </section>
+
+  <section class="card" data-part="rsvp" data-part-label="RSVP form">
+    <h2>Are you coming?</h2>
+    <p class="sub">You can change your answer later.</p>
+    <form data-share-form="rsvp" data-share-done="Saved. See the list below.">
+      <fieldset>
+        <label class="pick"><input type="radio" name="coming" value="yes" required> Coming</label>
+        <label class="pick"><input type="radio" name="coming" value="no"> Can't make it</label>
+      </fieldset>
+      <label class="field">Food
+        <select name="food"><option>Anything</option><option>Vegetarian</option><option>Vegan</option></select>
+      </label>
+      <label class="field">Note (optional)
+        <input type="text" name="note" maxlength="120" placeholder="Running late, bringing a guest…">
+      </label>
+      <button class="send">Send</button>
+    </form>
+  </section>
+
+  <section class="card" data-part="who" data-part-label="Who answered">
+    <h2>Who answered</h2>
+    <ul id="list"><li class="empty">No answers yet.</li></ul>
+  </section>
+</main>
+<script>
+const PLACES = ["Noodle bar", "Taquería", "Salad place", "Pizza"];
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+async function draw() {
+  let me, votes, rsvps;
+  try {
+    [me, votes, rsvps] = await Promise.all([share.viewer(), share.records.list("place"), share.records.list("rsvp")]);
+  } catch (err) {
+    $("poll").replaceChildren(el("p", "empty", err.message));
+    return;
+  }
+  const mine = votes.find((v) => v.author === me.name);
+  const most = Math.max(1, ...PLACES.map((p) => votes.filter((v) => v.data.choice === p).length));
+  $("poll").replaceChildren(...PLACES.map((p) => {
+    const who = votes.filter((v) => v.data.choice === p).map((v) => "@" + v.author);
+    const b = el("button", "opt");
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(mine?.data.choice === p));
+    const fill = el("span", "fill"); fill.style.width = (100 * who.length / most) * (who.length ? 1 : 0) + "%";
+    b.append(fill, el("span", "name", p), el("span", "who", who.join(" ")), el("span", "n", who.length));
+    b.onclick = () => (mine ? share.records.update(mine.id, { choice: p }) : share.records.add("place", { choice: p })).then(draw, (e) => alertLine(e.message));
+    return b;
+  }));
+  const ranked = PLACES.map((p) => [p, votes.filter((v) => v.data.choice === p).length]).sort((a, b) => b[1] - a[1]);
+  $("lead").textContent = ranked[0][1] ? ranked[0][0] : "–";
+  $("lead").style.fontSize = ranked[0][1] ? "20px" : "";
+  $("yes").textContent = rsvps.filter((r) => r.data.coming === "yes").length;
+  $("no").textContent = rsvps.filter((r) => r.data.coming === "no").length;
+  $("list").replaceChildren(...(rsvps.length ? rsvps.map((r) => {
+    const li = el("li");
+    li.append(el("b", "", "@" + r.author), el("span", "tag", r.data.coming === "yes" ? "coming" : "can't make it"));
+    if (r.data.coming === "yes" && r.data.food !== "Anything") li.append(el("span", "tag", r.data.food));
+    if (r.data.note) li.append(el("span", "", r.data.note));
+    return li;
+  }) : [el("li", "empty", "No answers yet.")]));
+}
+function alertLine(text) { $("poll").append(el("p", "empty", text)); }
+draw();
+share.records.onChange(draw);
+</script>
+</body>
+</html>

@@ -25,6 +25,8 @@ var (
 // lint looks over what was just published for the mistakes that most often
 // make a page break or read badly. It returns advice, never a refusal: the
 // publisher is usually a model, which acts on the text.
+var lintForm = regexp.MustCompile(`(?i)<form\b[^>]*>`)
+
 func lint(files map[string][]byte, description string) []string {
 	names := map[string]string{}
 	for p := range files {
@@ -79,6 +81,12 @@ func lint(files map[string][]byte, description string) []string {
 	for _, m := range lintWidth.FindAllStringSubmatch(page, -1) {
 		if px, _ := strconv.Atoi(m[1]); px > 480 {
 			out = append(out, fmt.Sprintf("A fixed width of %dpx scrolls sideways on a phone. Use max-width with width:100%%.", px))
+			break
+		}
+	}
+	for _, m := range lintForm.FindAllString(page, -1) {
+		if !strings.Contains(m, "data-share-form") {
+			out = append(out, "A <form> that saves nothing: a page cannot post anywhere. Give it data-share-form=\"NAME\" to keep the answers: run `shelley share guide forms`.")
 			break
 		}
 	}

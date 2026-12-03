@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -24,7 +25,16 @@ const contentCSP = "sandbox allow-scripts allow-forms allow-popups allow-downloa
 
 var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithParserOptions(parser.WithAutoHeadingID()))
 
-const anchorTag = `<script src="/static/anchor.js"></script>`
+const (
+	pageTag   = `<script src="/static/page.js"></script>`
+	anchorTag = `<script src="/static/anchor.js"></script>`
+)
+
+// The page script goes after the first of these the page has, so that it
+// never comes before the doctype.
+var pageTagAfter = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)<head(\s[^>]*)?>`), regexp.MustCompile(`(?i)<html(\s[^>]*)?>`), regexp.MustCompile(`(?i)<!doctype[^>]*>`),
+}
 
 // entry picks the file a version opens with.
 func entry(m map[string]string) string {
@@ -83,8 +93,17 @@ func (s *Server) handleContent(w http.ResponseWriter, r *http.Request) error {
 		fmt.Fprintf(w, markdownPage, html.EscapeString(a.Title), body.String(), anchorTag)
 	case ".html", ".htm":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		// The anchor script draws comment markers and reports clicks and
-		// selections to the viewer around the frame.
+		// The page script gives the page window.share and must run before
+		// the page's own; the anchor script draws comment markers and
+		// reports clicks and selections to the viewer around the frame.
+		for _, re := range pageTagAfter {
+			if m := re.FindIndex(data); m != nil {
+				w.Write(data[:m[1]])
+				data = data[m[1]:]
+				break
+			}
+		}
+		fmt.Fprint(w, pageTag)
 		if i := bytes.LastIndex(bytes.ToLower(data), []byte("</body>")); i >= 0 {
 			w.Write(data[:i])
 			fmt.Fprint(w, anchorTag)

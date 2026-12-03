@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -161,7 +162,7 @@ func TestContentIsSandboxed(t *testing.T) {
 			t.Errorf("%q: %d, CSP %q", p, rec.Code, csp)
 		}
 	}
-	if body := get("/c/@ann/doc/1/").Body.String(); body != `<body><p>hi</p><script src="/static/anchor.js"></script></body>` {
+	if body := get("/c/@ann/doc/1/").Body.String(); body != `<script src="/static/page.js"></script><body><p>hi</p><script src="/static/anchor.js"></script></body>` {
 		t.Errorf("html: %s", body)
 	}
 	if body := get("/c/@ann/doc/1/notes.md").Body.String(); !strings.Contains(body, "<h1") || strings.Contains(body, "<script>alert") {
@@ -286,6 +287,9 @@ func TestLint(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
+	if got := lint(map[string][]byte{"index.html": []byte(good + `<form><input name="a"></form><form data-share-form="x"></form>`), "img/a.png": {1}}, "d"); len(got) != 1 || !strings.Contains(got[0], "data-share-form") {
+		t.Errorf("form lint = %q", got)
+	}
 	prose := lint(map[string][]byte{"index.html": []byte("<p>" + strings.Repeat("word ", 500) + "</p>")}, "d")
 	if !strings.Contains(strings.Join(prose, "\n"), "500 words") {
 		t.Errorf("prose only: %q", prose)
@@ -328,5 +332,76 @@ func TestGuideTopicsExist(t *testing.T) {
 		if n := strings.TrimSuffix(e.Name(), ".md"); n != "index" && !strings.Contains(string(index), "`"+n+"`") {
 			t.Errorf("guide %q is not listed in the index", n)
 		}
+	}
+}
+
+func TestRecordsAndNotices(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Title: "Lunch", Files: map[string][]byte{"index.html": []byte("<h1>Lunch</h1>")}})
+	rec := "/api/a/ann/lunch/records"
+	if res := w.call("bob", "GET", rec, nil, nil); res.StatusCode != 404 {
+		t.Fatalf("stranger read records: %d", res.StatusCode)
+	}
+	w.call("ann", "PUT", "/api/a/ann/lunch/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+
+	var r Record
+	if res := w.call("bob", "POST", rec, map[string]any{"collection": "rsvp", "data": map[string]any{"coming": "yes"}}, &r); res.StatusCode != 200 {
+		t.Fatalf("add: %d", res.StatusCode)
+	}
+	if r.Author != "bob" || string(r.Data) != `{"coming":"yes"}` {
+		t.Fatalf("record = %+v", r)
+	}
+	if res := w.call("bob", "POST", rec, map[string]any{"collection": "rsvp", "data": []int{1}}, nil); res.StatusCode != 400 {
+		t.Fatalf("non-object data: %d", res.StatusCode)
+	}
+	w.call("ann", "PUT", "/api/a/ann/lunch/grants", map[string]string{"principal": "cy", "role": "view"}, nil)
+	one := rec + "/" + strconv.FormatInt(r.ID, 10)
+	if res := w.call("cy", "PATCH", one, map[string]any{"data": map[string]any{"coming": "no"}}, nil); res.StatusCode != 403 {
+		t.Fatalf("another viewer changed the record: %d", res.StatusCode)
+	}
+	if res := w.call("bob", "PATCH", one, map[string]any{"data": map[string]any{"coming": "no"}}, &r); res.StatusCode != 200 || string(r.Data) != `{"coming":"no"}` {
+		t.Fatalf("update: %d %s", res.StatusCode, r.Data)
+	}
+	var list []Record
+	w.call("cy", "GET", rec+"?collection=rsvp", nil, &list)
+	if len(list) != 1 {
+		t.Fatalf("list = %+v", list)
+	}
+
+	// Bob was told of the share; Ann of the answer, and of Bob's comment.
+	var c commentJSON
+	w.call("bob", "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Where?"}, &c)
+	w.call("ann", "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Room 2", "parent_id": c.ID}, nil)
+	kinds := func(user string) string {
+		var ns []Notice
+		w.call(user, "GET", "/api/notices", nil, &ns)
+		var out []string
+		for _, n := range ns {
+			out = append(out, n.Kind)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := kinds("bob"); got != "reply,shared" {
+		t.Errorf("bob's notices = %q", got)
+	}
+	if got := kinds("ann"); got != "comment,record" {
+		t.Errorf("ann's notices = %q", got)
+	}
+	var push []Notice
+	w.call("ann", "GET", "/api/notices/push", nil, &push)
+	if len(push) != 2 {
+		t.Fatalf("push = %+v", push)
+	}
+	w.call("ann", "POST", "/api/notices/pushed", map[string]int64{"id": push[0].ID}, nil)
+	w.call("ann", "GET", "/api/notices/push", nil, &push)
+	if len(push) != 1 {
+		t.Fatalf("after ack push = %+v", push)
+	}
+	w.call("ann", "POST", "/api/a/ann/lunch/seen", nil, nil)
+	if got := kinds("ann"); got != "" {
+		t.Errorf("ann's notices after seeing the page = %q", got)
+	}
+	if res := w.call("ann", "DELETE", one, nil, nil); res.StatusCode != 204 {
+		t.Fatalf("owner delete: %d", res.StatusCode)
 	}
 }

@@ -110,6 +110,20 @@ acting as USER. It is for testing only: it trusts anyone who can connect.
 
 SQL lives in `share/schema` and `share/query`; `go generate ./share` runs sqlc.
 
+## Forms, notices, conversations
+
+- A page can keep what readers enter: `<form data-share-form="rsvp">` saves
+  itself, and `window.share.records` does the same from a script. The owner
+  sees an answers chip; agents run `shelley share records PAGE`. See
+  `shelley share guide forms`.
+- Comments, replies, new shares and answers appear under "New for you" in
+  the list of pages, in `shelley share notices`, and in each user's Shelley
+  notifications.
+- A conversation's Export page has **Share as a page**: it publishes the
+  Markdown as it stands in the editor, so the user sees and trims what
+  leaves the conversation. `@shelley` comments on it come back to that
+  conversation.
+
 ## Pages worth opening
 
 `shelley share guide` prints what Shelley's agents are told about building a

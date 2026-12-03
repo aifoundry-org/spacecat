@@ -207,14 +207,15 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
 </section>
 
 <section>
-  <h2>The model learns from one short skill and eight guides it reads on demand</h2>
+  <h2>The model learns from one short skill and nine guides it reads on demand</h2>
   <p>The <code>sharing</code> skill is always listed to the model and loaded when a task calls for it. It says how to publish and answer comments, and sends the model to <code>shelley share guide TOPIC</code> before it builds a page. The guides ship inside the <code>shelley</code> binary, from <code>share/guide/</code>.</p>
   <div class="wide"><table>
     <tr><th>Guide</th><th>Read when the page has</th><th>Covers</th><th class="r">Size</th></tr>
-    <tr data-part="guides/index"><td><code>index</code></td><td>always, first</td><td>the seven steps, the rules that always hold, the topic list</td><td class="r">2.4 KB</td></tr>
+    <tr data-part="guides/index"><td><code>index</code></td><td>always, first</td><td>the seven steps, the rules that always hold, the topic list</td><td class="r">2.5 KB</td></tr>
     <tr data-part="guides/design"><td><code>design</code></td><td>always</td><td>structure, form for each kind of content, type, colour, layout, writing, a starter page</td><td class="r">5.9 KB</td></tr>
     <tr data-part="guides/charts"><td><code>charts</code></td><td>numbers</td><td>chart rules, HTML bars, SVG that fits any width, tables</td><td class="r">3.2 KB</td></tr>
     <tr data-part="guides/interactive"><td><code>interactive</code></td><td>things to click</td><td>fitting the window, controls, diagrams, named parts, code</td><td class="r">3.4 KB</td></tr>
+    <tr data-part="guides/forms"><td><code>forms</code></td><td>answers to collect</td><td>forms that save themselves, records from a script, reading the answers</td><td class="r">4.3 KB</td></tr>
     <tr data-part="guides/decks"><td><code>decks</code></td><td>slides</td><td>slide rules and a working pattern</td><td class="r">2.2 KB</td></tr>
     <tr data-part="guides/math"><td><code>math</code></td><td>formulas</td><td>KaTeX, and the backslash traps</td><td class="r">1.4 KB</td></tr>
     <tr data-part="guides/images"><td><code>images</code></td><td>pictures</td><td>licensed sources, shrinking, publishing beside the page, credits</td><td class="r">1.9 KB</td></tr>
@@ -224,12 +225,12 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
 </section>
 
 <section>
-  <h2>Spacesheep's skill is nearly seven times larger, mostly because its platform does more</h2>
-  <div class="bars" role="img" aria-label="Size of the instructions given to the model, in kilobytes: spacesheep 181, ours 27">
+  <h2>Spacesheep's skill is more than five times larger, mostly because its platform does more</h2>
+  <div class="bars" role="img" aria-label="Size of the instructions given to the model, in kilobytes: spacesheep 181, ours 33">
     <span>Spacesheep, one file</span><span class="stack"><i class="hot" style="width:33.8%" title="Design standards"></i><i style="width:66.2%"></i></span><span>181 KB</span>
-    <span>Ours, skill + 8 guides</span><span class="stack"><i class="hot" style="width:11.9%"></i><i style="width:3%"></i></span><span>27 KB</span>
+    <span>Ours, skill + 9 guides</span><span class="stack"><i class="hot" style="width:14.6%"></i><i style="width:3.7%"></i></span><span>33 KB</span>
   </div>
-  <p class="small"><span class="key hot"></span>design and authoring advice (61 KB against 21 KB) <span class="key"></span>everything else: publishing, platform features, accounts. Spacesheep figures are from the skill file fetched on 3 Dec 2026.</p>
+  <p class="small"><span class="key hot"></span>design and authoring advice (61 KB against 26 KB) <span class="key"></span>everything else: publishing, platform features, accounts. Spacesheep figures are from the skill file fetched on 3 Dec 2026.</p>
 
   <div class="wide" style="margin-top:1.2rem"><table>
     <tr><th></th><th>Spacesheep</th><th>Ours</th></tr>
@@ -245,7 +246,8 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
   </table></div>
 
   <div class="cards" style="margin-top:1.2rem">
-    <div class="card"><p class="label">Only in spacesheep's</p><h3>A platform to build on</h3><p>Forms and stored records, booking and invite pages, server-side code with secrets and model calls, live data streams, PDF export and signatures, email notices, publishing a coding session, edits pushed live.</p></div>
+    <div class="card"><p class="label">Only in spacesheep's</p><h3>A platform to build on</h3><p>Booking and invite pages, server-side code with secrets and model calls, live data streams, PDF export and signatures, edits pushed live.</p></div>
+    <div class="card"><p class="label">Brought over since</p><h3>Forms, notices, conversations</h3><p>Pages keep what readers enter (<a href="https://share.example/@exedev/team-lunch" target="_blank" rel="noopener">try the lunch poll</a>). Comments, replies and answers reach each person through their own Shelley's notifications. A conversation's Export page can publish the transcript after the user trims it.</p></div>
     <div class="card"><p class="label">Only in ours</p><h3>Rules for a shared machine</h3><p>How a comment from another user reaches the model and what it may do with it, reading a colleague's page as source, and what the page's sandbox forbids.</p></div>
   </div>
   <p class="small" style="margin-top:.8rem">The gap that matters for how pages look is the design advice, and it is the cheapest to close: it is words. The platform features are code in the service.</p>

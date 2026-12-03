@@ -97,7 +97,8 @@ document.addEventListener("keydown", (e) => {
 // ===================== dashboard =====================
 
 async function dashboard() {
-  const [me, list] = await Promise.all([api("GET", "/me"), api("GET", "/artifacts")]);
+  const [me, list, notices] = await Promise.all([api("GET", "/me"), api("GET", "/artifacts"), api("GET", "/notices")]);
+  const said = (n) => (n.agent ? "🐚 " : "") + ({ comment: "commented on", reply: "replied on", shared: "shared with you", record: "answered" })[n.kind];
   document.title = "Shared pages";
   app.replaceChildren(h("div", { class: "dash" },
     h("h1", null, "🐚 Shared pages"),
@@ -105,6 +106,15 @@ async function dashboard() {
       me.name.includes("@")
         ? ["To see the pages of your own account on this machine, run ", h("code", null, "shelley share link"), " in a terminal there and open the link it prints."]
         : "Pages you published, and pages shared with you."),
+    notices.length > 0 && h("section", { class: "news" },
+      h("div", { class: "row" }, h("h2", null, "New for you"), h("span", { class: "spacer" }),
+        h("button", { class: "btn", onclick: () => api("POST", "/notices/seen").then(dashboard, fail) }, "Mark all read")),
+      notices.map((n) => h("a", { class: "item", href: `/@${n.owner}/${n.slug}` + (n.comment_id ? `?comment=${n.comment_id}` : "") },
+        avatar(n.actor),
+        h("div", { class: "main" },
+          h("div", { class: "t" }, h("b", null, handle(n.actor)), " ", said(n), " ", h("b", null, n.title)),
+          n.kind !== "shared" && n.kind !== "record" && h("div", { class: "d" }, n.body)),
+        h("span", { class: "sub" }, ago(n.created_at))))),
     list.length === 0 && h("p", { class: "empty" }, "Nothing here yet. Ask Shelley to “share this page”, or press Share on a page it shows you."),
     list.map((a) => h("a", { class: "item", href: `/@${a.owner}/${a.slug}` },
       avatar(a.owner),
@@ -113,7 +123,8 @@ async function dashboard() {
         h("div", { class: "d" }, handle(a.owner), a.description ? " · " + a.description : "")),
       a.status && h("span", { class: "chip working" }, h("span", { class: "dot" }), "Shelley is working"),
       a.open_comments > 0 && h("span", { class: "chip" }, "💬 " + a.open_comments),
-      h("span", { class: "chip" }, a.access === "everyone" ? "🌐 Everyone" : a.role === "owner" ? "🔒 Private" : "👥 Shared with you"),
+      a.records > 0 && h("span", { class: "chip" }, "📥 " + a.records),
+      h("span", { class: "chip" }, a.access === "everyone" ? "🌐 Everyone" : a.role !== "owner" ? "👥 Shared with you" : a.shared ? "👥 Shared" : "🔒 Private"),
       h("span", { class: "sub" }, ago(a.updated_at)))),
   ));
 }
@@ -145,11 +156,16 @@ async function viewer(owner, slug) {
   });
   app.replaceChildren(stage, barEl, overlayEl);
   const want = new URLSearchParams(location.search);
-  if (want.get("comment")) { S.rail = true; S.focus = Number(want.get("comment")); }
+  if (want.get("comment")) {
+    const id = Number(want.get("comment")); // a thread, or a reply in one
+    S.rail = true;
+    S.focus = S.threads.find((t) => t.id === id || t.replies.some((c) => c.id === id))?.id;
+  }
   if (want.get("comments") === "show") S.rail = true;
   render();
   const events = new EventSource("/api" + S.path + "/events");
   events.addEventListener("change", refresh);
+  api("POST", S.path + "/seen").catch(() => {});
   setInterval(() => S.art.status && renderOverlay(), 1000);
 }
 
@@ -161,6 +177,28 @@ async function refresh() {
     return;
   }
   render();
+  toFrame({ type: "records-changed" });
+}
+
+const toFrame = (m) => frame.contentWindow.postMessage({ shelleyShare: true, ...m }, "*");
+
+// A page asks the viewer to load and save records for it. The page is not
+// trusted: it can only reach its own records, and can save only right
+// after the reader clicked or typed in it.
+let toldSaved = false;
+async function pageCall(m) {
+  const rec = S.path + "/records";
+  const write = m.op === "add" || m.op === "update" || m.op === "remove";
+  if (write && !navigator.userActivation.isActive) throw new Error("A page can save only when its reader has just clicked or typed.");
+  let out;
+  if (m.op === "viewer") out = { name: S.me.name, role: S.art.role };
+  else if (m.op === "list") out = await api("GET", rec + "?collection=" + encodeURIComponent(m.collection || ""));
+  else if (m.op === "add") out = await api("POST", rec, { collection: String(m.collection), data: m.data });
+  else if (m.op === "update") out = await api("PATCH", `${rec}/${Number(m.record)}`, { data: m.data });
+  else if (m.op === "remove") out = await api("DELETE", `${rec}/${Number(m.record)}`);
+  else throw new Error("Unknown call " + m.op);
+  if (write && !toldSaved) { toldSaved = true; toast(`Saved to this page as ${handle(S.me.name)}`); }
+  return out;
 }
 
 function render() {
@@ -192,6 +230,9 @@ window.addEventListener("message", (e) => {
   if (m.type === "escape") { if (pop) closePop(); else setPin(false); }
   if (m.type === "open-thread") { S.rail = true; S.focus = m.id; render(); }
   if (m.type === "pin") pinComposer(m);
+  if (m.type === "call") {
+    pageCall(m).then((value) => toFrame({ type: "reply", id: m.id, ok: true, value }), (err) => toFrame({ type: "reply", id: m.id, ok: false, error: err.message }));
+  }
   // The page keeps its view in its hash; mirror it so a copied link opens the same view.
   if (m.type === "hash" && /^(#.*)?$/.test(m.hash)) history.replaceState(null, "", location.pathname + location.search + m.hash);
 });
@@ -209,12 +250,13 @@ function renderBar() {
     h("button", { class: "title", title: canEdit() ? "Rename" : a.title, onclick: canEdit() ? rename : null }, a.title),
     h("span", { class: "owner" }, handle(a.owner)),
     h("button", { class: "chip", title: "Who can open this. Opens sharing.", onclick: shareDialog },
-      ...(a.access === "everyone" ? ["🌐", "Everyone here"] : (a.grants?.length || a.role !== "owner") ? ["👥", "Shared"] : ["🔒", "Private"])
+      ...(a.access === "everyone" ? ["🌐", "Everyone here"] : a.shared ? ["👥", "Shared"] : ["🔒", "Private"])
         .map((t, i) => i ? h("span", { class: "wide" }, t) : t)),
     a.status && a.version > 0 && h("span", { class: "chip working wide", title: a.status.text }, h("span", { class: "dot" }), "Shelley is editing"),
     a.listening && h("span", { class: "chip wide", title: "Mention @shelley in a comment and the conversation that made this page will get it." }, "🐚 @shelley listens"),
     h("span", { class: "spacer" }),
     a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, "v" + (S.viewing || a.version)),
+    a.records > 0 && h("button", { class: "chip", title: "What readers saved through this page", onclick: recordsDialog }, "📥 ", a.records, h("span", { class: "wide" }, a.records === 1 ? " answer" : " answers")),
     a.version > 0 && h("button", { class: "icon" + (S.pin ? " on" : ""), title: "Pin a comment (C)", "aria-label": "Pin a comment", "aria-pressed": String(S.pin),
       onclick: () => setPin(!S.pin) }, "📌"),
     h("button", { class: "icon", title: "Comments", "aria-label": `Comments, ${n} open`, onclick: () => { S.rail = !S.rail; render(); } },
@@ -246,6 +288,34 @@ function moreMenu(e) {
     item("Open without the viewer", () => window.open(frame.src, "_blank", "noopener")),
     S.art.role === "owner" && item("Delete this page…", confirmDelete),
   ), e.currentTarget);
+}
+
+// --- records ---
+
+async function recordsDialog(e) {
+  const anchor = e.currentTarget;
+  const records = await api("GET", S.path + "/records").catch(fail);
+  if (!records) return;
+  const text = (v) => v == null ? "" : typeof v === "object" ? (Array.isArray(v) ? v.join(", ") : JSON.stringify(v)) : String(v);
+  const tables = [...new Set(records.map((r) => r.collection))].map((name) => {
+    const rows = records.filter((r) => r.collection === name);
+    const keys = [...new Set(rows.flatMap((r) => Object.keys(r.data)))];
+    const csv = [["who", "when", ...keys], ...rows.map((r) => [r.author, r.updated_at, ...keys.map((k) => text(r.data[k]))])]
+      .map((row) => row.map((c) => `"${String(c).replaceAll('"', '""')}"`).join(",")).join("\n");
+    return h("section", null,
+      h("div", { class: "row" }, h("h3", null, name, " · ", rows.length), h("span", { class: "spacer" }),
+        h("a", { class: "btn", download: `${S.art.slug}-${name}.csv`, href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })) }, "Download CSV")),
+      h("div", { class: "scroll" }, h("table", { class: "records" },
+        h("thead", null, h("tr", null, h("th", null, "Who"), keys.map((k) => h("th", null, k)), h("th", null, "When"), h("th"))),
+        h("tbody", null, rows.map((r) => h("tr", null,
+          h("td", null, handle(r.author)), keys.map((k) => h("td", null, text(r.data[k]))), h("td", { class: "sub" }, ago(r.updated_at)),
+          h("td", null, (canEdit() || r.author === S.me.name) && h("button", { class: "icon", title: "Delete this answer", "aria-label": "Delete this answer",
+            onclick: (ev) => api("DELETE", `${S.path}/records/${r.id}`).then(() => ev.target.closest("tr").remove(), fail) }, "🗑"))))))));
+  });
+  openPop(h("div", { class: "pop wide-pop" },
+    h("h2", null, "Answers"),
+    h("p", { class: "sub" }, "What readers saved through this page. Everyone who can open the page can see these."),
+    tables), anchor);
 }
 
 function confirmDelete() {

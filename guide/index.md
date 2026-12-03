@@ -46,6 +46,7 @@ Read the ones your page needs, before you write it.
 | `design` | always: layout, type, colour, writing |
 | `charts` | numbers |
 | `interactive` | things to click: explorers, diagrams, tools, anything that fills the window |
+| `forms` | answers to collect: an RSVP, a poll, a sign-up sheet, a shared checklist |
 | `decks` | slides to present |
 | `math` | formulas |
 | `images` | photographs or illustrations |

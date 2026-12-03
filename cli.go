@@ -40,6 +40,10 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   comment PAGE [-block ID] [-quote WORDS] TEXT
   reply PAGE ID TEXT
   resolve PAGE ID
+  records PAGE [-collection C] [-json]   what readers saved through the page's forms
+  record add PAGE COLLECTION KEY=VALUE...
+  record delete PAGE ID
+  notices [-clear]            what is new for you: comments, replies, shares, answers
   delete PAGE
   guide [TOPIC]               how to make a page worth sharing; read before building one
   look list                   saved looks: notes on colours, fonts and tone
@@ -508,6 +512,80 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			return err
 		}
 		fmt.Printf("Posted as #%d.\n", out.ID)
+		return nil
+
+	case "records":
+		collection := fl.String("collection", "", "only this collection")
+		asJSON := fl.Bool("json", false, "print JSON")
+		pos := parse()
+		if err := need(pos, 1, "PAGE [-collection C] [-json]"); err != nil {
+			return err
+		}
+		path, err := page(pos[0], me.Name)
+		if err != nil {
+			return err
+		}
+		var records []Record
+		if err := c.Do(ctx, "GET", path+"/records?collection="+url.QueryEscape(*collection), nil, &records); err != nil {
+			return err
+		}
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(records)
+		}
+		for _, r := range records {
+			fmt.Printf("#%d %s @%s, %s: %s\n", r.ID, r.Collection, r.Author, r.UpdatedAt.Local().Format(time.DateTime), r.Data)
+		}
+		if len(records) == 0 {
+			fmt.Println("No records.")
+		}
+		return nil
+
+	case "record":
+		pos := parse()
+		if len(pos) < 3 || (pos[0] != "add" && pos[0] != "delete") {
+			return fmt.Errorf("usage: shelley share record add PAGE COLLECTION KEY=VALUE... | record delete PAGE ID")
+		}
+		path, err := page(pos[1], me.Name)
+		if err != nil {
+			return err
+		}
+		if pos[0] == "delete" {
+			return c.Do(ctx, "DELETE", path+"/records/"+pos[2], nil, nil)
+		}
+		data := map[string]string{}
+		for _, kv := range pos[3:] {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok {
+				return fmt.Errorf("%q is not KEY=VALUE", kv)
+			}
+			data[k] = v
+		}
+		var r Record
+		if err := c.Do(ctx, "POST", path+"/records", map[string]any{"collection": pos[2], "data": data}, &r); err != nil {
+			return err
+		}
+		fmt.Printf("#%d %s\n", r.ID, r.Data)
+		return nil
+
+	case "notices":
+		clear := fl.Bool("clear", false, "mark them all read")
+		parse()
+		if *clear {
+			return c.Do(ctx, "POST", "/api/notices/seen", nil, nil)
+		}
+		var notices []Notice
+		if err := c.Do(ctx, "GET", "/api/notices", nil, &notices); err != nil {
+			return err
+		}
+		for _, n := range notices {
+			fmt.Printf("%s  %s\n  %s\n", n.CreatedAt.Local().Format(time.DateTime), n.Text(), n.URL)
+			if n.Kind == "comment" || n.Kind == "reply" {
+				fmt.Printf("  %s\n", n.Body)
+			}
+		}
+		if len(notices) == 0 {
+			fmt.Println("Nothing new.")
+		}
 		return nil
 
 	case "look":

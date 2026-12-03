@@ -137,3 +137,50 @@ ON CONFLICT (owner, name) DO UPDATE SET body = excluded.body, updated_at = CURRE
 
 -- name: DeleteLook :execrows
 DELETE FROM looks WHERE owner = ? AND name = ?;
+
+-- name: ListRecords :many
+SELECT * FROM records WHERE artifact_id = ? AND (collection = sqlc.arg(collection) OR sqlc.arg(collection) = '') ORDER BY id;
+
+-- name: CountRecords :one
+SELECT COUNT(*) FROM records WHERE artifact_id = ?;
+
+-- name: GetRecord :one
+SELECT * FROM records WHERE id = ? AND artifact_id = ?;
+
+-- name: CreateRecord :one
+INSERT INTO records (artifact_id, collection, author, data) VALUES (?, ?, ?, ?) RETURNING *;
+
+-- name: UpdateRecord :one
+UPDATE records SET data = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *;
+
+-- name: DeleteRecord :exec
+DELETE FROM records WHERE id = ?;
+
+-- name: CreateNotice :exec
+INSERT INTO notices (recipient, actor, agent, kind, artifact_id, comment_id, body) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListNotices :many
+-- What is new for a person, newest first.
+SELECT sqlc.embed(n), a.owner, a.slug, a.title
+FROM notices n JOIN artifacts a ON a.id = n.artifact_id
+WHERE n.recipient IN (sqlc.slice(principals)) AND NOT n.seen
+ORDER BY n.id DESC LIMIT 100;
+
+-- name: ListUnpushedNotices :many
+SELECT sqlc.embed(n), a.owner, a.slug, a.title
+FROM notices n JOIN artifacts a ON a.id = n.artifact_id
+WHERE n.recipient = ? AND NOT n.seen AND NOT n.pushed
+ORDER BY n.id;
+
+-- name: MarkNoticePushed :exec
+UPDATE notices SET pushed = TRUE WHERE id = ? AND recipient = ?;
+
+-- name: MarkNoticesSeen :exec
+UPDATE notices SET seen = TRUE
+WHERE recipient IN (sqlc.slice(principals)) AND (artifact_id = sqlc.arg(artifact_id) OR sqlc.arg(artifact_id) = 0);
+
+-- name: ThreadAuthors :many
+SELECT DISTINCT author FROM comments WHERE id = sqlc.arg(thread) OR parent_id = sqlc.arg(thread);
+
+-- name: CountUnseenNotices :one
+SELECT COUNT(*) FROM notices WHERE recipient = ? AND actor = ? AND kind = ? AND artifact_id = ? AND NOT seen;

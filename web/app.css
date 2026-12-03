@@ -132,3 +132,17 @@ textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:v
   .rail{position:fixed;inset:0;width:auto;z-index:25}
   .stage iframe{margin-top:64px}
 }
+
+/* answers and notices */
+.pop.wide-pop{width:720px}
+.pop h3{margin:0;font-size:14px}
+.pop section{margin-top:14px}
+.pop .scroll{overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px}
+table.records{border-collapse:collapse;width:100%;font-size:13px}
+table.records th,table.records td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+table.records th{color:var(--muted);font-weight:600;white-space:nowrap}
+table.records tr:last-child td{border-bottom:0}
+.news{margin:18px 0 26px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.news h2{margin:0;font-size:15px}
+.news .item{border:0;padding:8px 0}
+a.btn{text-decoration:none;color:inherit}

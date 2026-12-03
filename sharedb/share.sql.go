@@ -29,6 +29,40 @@ func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) (int64
 	return result.RowsAffected()
 }
 
+const countRecords = `-- name: CountRecords :one
+SELECT COUNT(*) FROM records WHERE artifact_id = ?
+`
+
+func (q *Queries) CountRecords(ctx context.Context, artifactID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecords, artifactID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUnseenNotices = `-- name: CountUnseenNotices :one
+SELECT COUNT(*) FROM notices WHERE recipient = ? AND actor = ? AND kind = ? AND artifact_id = ? AND NOT seen
+`
+
+type CountUnseenNoticesParams struct {
+	Recipient  string `json:"recipient"`
+	Actor      string `json:"actor"`
+	Kind       string `json:"kind"`
+	ArtifactID int64  `json:"artifact_id"`
+}
+
+func (q *Queries) CountUnseenNotices(ctx context.Context, arg CountUnseenNoticesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnseenNotices,
+		arg.Recipient,
+		arg.Actor,
+		arg.Kind,
+		arg.ArtifactID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createArtifact = `-- name: CreateArtifact :one
 INSERT INTO artifacts (owner, slug, title, description, conversation_id)
 VALUES (?, ?, ?, ?, ?) RETURNING id, owner, slug, title, description, access, conversation_id, status, created_at, updated_at
@@ -132,6 +166,64 @@ func (q *Queries) CreateLinkCode(ctx context.Context, arg CreateLinkCodeParams) 
 	return err
 }
 
+const createNotice = `-- name: CreateNotice :exec
+INSERT INTO notices (recipient, actor, agent, kind, artifact_id, comment_id, body) VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type CreateNoticeParams struct {
+	Recipient  string `json:"recipient"`
+	Actor      string `json:"actor"`
+	Agent      bool   `json:"agent"`
+	Kind       string `json:"kind"`
+	ArtifactID int64  `json:"artifact_id"`
+	CommentID  *int64 `json:"comment_id"`
+	Body       string `json:"body"`
+}
+
+func (q *Queries) CreateNotice(ctx context.Context, arg CreateNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, createNotice,
+		arg.Recipient,
+		arg.Actor,
+		arg.Agent,
+		arg.Kind,
+		arg.ArtifactID,
+		arg.CommentID,
+		arg.Body,
+	)
+	return err
+}
+
+const createRecord = `-- name: CreateRecord :one
+INSERT INTO records (artifact_id, collection, author, data) VALUES (?, ?, ?, ?) RETURNING id, artifact_id, collection, author, data, created_at, updated_at
+`
+
+type CreateRecordParams struct {
+	ArtifactID int64  `json:"artifact_id"`
+	Collection string `json:"collection"`
+	Author     string `json:"author"`
+	Data       string `json:"data"`
+}
+
+func (q *Queries) CreateRecord(ctx context.Context, arg CreateRecordParams) (Record, error) {
+	row := q.db.QueryRowContext(ctx, createRecord,
+		arg.ArtifactID,
+		arg.Collection,
+		arg.Author,
+		arg.Data,
+	)
+	var i Record
+	err := row.Scan(
+		&i.ID,
+		&i.ArtifactID,
+		&i.Collection,
+		&i.Author,
+		&i.Data,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createVersion = `-- name: CreateVersion :one
 INSERT INTO versions (artifact_id, number, author, agent, message, manifest)
 VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM versions WHERE artifact_id = ?1), ?2, ?3, ?4, ?5)
@@ -228,6 +320,15 @@ type DeleteReactionParams struct {
 
 func (q *Queries) DeleteReaction(ctx context.Context, arg DeleteReactionParams) error {
 	_, err := q.db.ExecContext(ctx, deleteReaction, arg.CommentID, arg.Author, arg.Emoji)
+	return err
+}
+
+const deleteRecord = `-- name: DeleteRecord :exec
+DELETE FROM records WHERE id = ?
+`
+
+func (q *Queries) DeleteRecord(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteRecord, id)
 	return err
 }
 
@@ -364,6 +465,30 @@ func (q *Queries) GetLook(ctx context.Context, arg GetLookParams) (Look, error) 
 		&i.Owner,
 		&i.Name,
 		&i.Body,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getRecord = `-- name: GetRecord :one
+SELECT id, artifact_id, collection, author, data, created_at, updated_at FROM records WHERE id = ? AND artifact_id = ?
+`
+
+type GetRecordParams struct {
+	ID         int64 `json:"id"`
+	ArtifactID int64 `json:"artifact_id"`
+}
+
+func (q *Queries) GetRecord(ctx context.Context, arg GetRecordParams) (Record, error) {
+	row := q.db.QueryRowContext(ctx, getRecord, arg.ID, arg.ArtifactID)
+	var i Record
+	err := row.Scan(
+		&i.ID,
+		&i.ArtifactID,
+		&i.Collection,
+		&i.Author,
+		&i.Data,
+		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -712,6 +837,69 @@ func (q *Queries) ListMigrations(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listNotices = `-- name: ListNotices :many
+SELECT n.id, n.recipient, n.actor, n.agent, n.kind, n.artifact_id, n.comment_id, n.body, n.created_at, n.seen, n.pushed, a.owner, a.slug, a.title
+FROM notices n JOIN artifacts a ON a.id = n.artifact_id
+WHERE n.recipient IN (/*SLICE:principals*/?) AND NOT n.seen
+ORDER BY n.id DESC LIMIT 100
+`
+
+type ListNoticesRow struct {
+	Notice Notice `json:"notice"`
+	Owner  string `json:"owner"`
+	Slug   string `json:"slug"`
+	Title  string `json:"title"`
+}
+
+// What is new for a person, newest first.
+func (q *Queries) ListNotices(ctx context.Context, principals []string) ([]ListNoticesRow, error) {
+	query := listNotices
+	var queryParams []interface{}
+	if len(principals) > 0 {
+		for _, v := range principals {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:principals*/?", strings.Repeat(",?", len(principals))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:principals*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNoticesRow{}
+	for rows.Next() {
+		var i ListNoticesRow
+		if err := rows.Scan(
+			&i.Notice.ID,
+			&i.Notice.Recipient,
+			&i.Notice.Actor,
+			&i.Notice.Agent,
+			&i.Notice.Kind,
+			&i.Notice.ArtifactID,
+			&i.Notice.CommentID,
+			&i.Notice.Body,
+			&i.Notice.CreatedAt,
+			&i.Notice.Seen,
+			&i.Notice.Pushed,
+			&i.Owner,
+			&i.Slug,
+			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReactions = `-- name: ListReactions :many
 SELECT r.comment_id, r.author, r.emoji FROM reactions r JOIN comments c ON c.id = r.comment_id
 WHERE c.artifact_id = ? ORDER BY r.rowid
@@ -727,6 +915,98 @@ func (q *Queries) ListReactions(ctx context.Context, artifactID int64) ([]Reacti
 	for rows.Next() {
 		var i Reaction
 		if err := rows.Scan(&i.CommentID, &i.Author, &i.Emoji); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecords = `-- name: ListRecords :many
+SELECT id, artifact_id, collection, author, data, created_at, updated_at FROM records WHERE artifact_id = ? AND (collection = ?2 OR ?2 = '') ORDER BY id
+`
+
+type ListRecordsParams struct {
+	ArtifactID int64  `json:"artifact_id"`
+	Collection string `json:"collection"`
+}
+
+func (q *Queries) ListRecords(ctx context.Context, arg ListRecordsParams) ([]Record, error) {
+	rows, err := q.db.QueryContext(ctx, listRecords, arg.ArtifactID, arg.Collection)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Record{}
+	for rows.Next() {
+		var i Record
+		if err := rows.Scan(
+			&i.ID,
+			&i.ArtifactID,
+			&i.Collection,
+			&i.Author,
+			&i.Data,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnpushedNotices = `-- name: ListUnpushedNotices :many
+SELECT n.id, n.recipient, n.actor, n.agent, n.kind, n.artifact_id, n.comment_id, n.body, n.created_at, n.seen, n.pushed, a.owner, a.slug, a.title
+FROM notices n JOIN artifacts a ON a.id = n.artifact_id
+WHERE n.recipient = ? AND NOT n.seen AND NOT n.pushed
+ORDER BY n.id
+`
+
+type ListUnpushedNoticesRow struct {
+	Notice Notice `json:"notice"`
+	Owner  string `json:"owner"`
+	Slug   string `json:"slug"`
+	Title  string `json:"title"`
+}
+
+func (q *Queries) ListUnpushedNotices(ctx context.Context, recipient string) ([]ListUnpushedNoticesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnpushedNotices, recipient)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnpushedNoticesRow{}
+	for rows.Next() {
+		var i ListUnpushedNoticesRow
+		if err := rows.Scan(
+			&i.Notice.ID,
+			&i.Notice.Recipient,
+			&i.Notice.Actor,
+			&i.Notice.Agent,
+			&i.Notice.Kind,
+			&i.Notice.ArtifactID,
+			&i.Notice.CommentID,
+			&i.Notice.Body,
+			&i.Notice.CreatedAt,
+			&i.Notice.Seen,
+			&i.Notice.Pushed,
+			&i.Owner,
+			&i.Slug,
+			&i.Title,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -787,6 +1067,46 @@ type MarkDeliveredParams struct {
 
 func (q *Queries) MarkDelivered(ctx context.Context, arg MarkDeliveredParams) error {
 	_, err := q.db.ExecContext(ctx, markDelivered, arg.ID, arg.Owner)
+	return err
+}
+
+const markNoticePushed = `-- name: MarkNoticePushed :exec
+UPDATE notices SET pushed = TRUE WHERE id = ? AND recipient = ?
+`
+
+type MarkNoticePushedParams struct {
+	ID        int64  `json:"id"`
+	Recipient string `json:"recipient"`
+}
+
+func (q *Queries) MarkNoticePushed(ctx context.Context, arg MarkNoticePushedParams) error {
+	_, err := q.db.ExecContext(ctx, markNoticePushed, arg.ID, arg.Recipient)
+	return err
+}
+
+const markNoticesSeen = `-- name: MarkNoticesSeen :exec
+UPDATE notices SET seen = TRUE
+WHERE recipient IN (/*SLICE:principals*/?) AND (artifact_id = ?2 OR ?2 = 0)
+`
+
+type MarkNoticesSeenParams struct {
+	Principals []string `json:"principals"`
+	ArtifactID int64    `json:"artifact_id"`
+}
+
+func (q *Queries) MarkNoticesSeen(ctx context.Context, arg MarkNoticesSeenParams) error {
+	query := markNoticesSeen
+	var queryParams []interface{}
+	if len(arg.Principals) > 0 {
+		for _, v := range arg.Principals {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:principals*/?", strings.Repeat(",?", len(arg.Principals))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:principals*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.ArtifactID)
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 
@@ -896,6 +1216,33 @@ func (q *Queries) TakeLinkCode(ctx context.Context, code string) (string, error)
 	return username, err
 }
 
+const threadAuthors = `-- name: ThreadAuthors :many
+SELECT DISTINCT author FROM comments WHERE id = ?1 OR parent_id = ?1
+`
+
+func (q *Queries) ThreadAuthors(ctx context.Context, thread int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, threadAuthors, thread)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var author string
+		if err := rows.Scan(&author); err != nil {
+			return nil, err
+		}
+		items = append(items, author)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateArtifact = `-- name: UpdateArtifact :exec
 UPDATE artifacts SET title = ?, description = ?, access = ?, conversation_id = ?, status = ?,
     updated_at = CURRENT_TIMESTAMP
@@ -921,4 +1268,28 @@ func (q *Queries) UpdateArtifact(ctx context.Context, arg UpdateArtifactParams) 
 		arg.ID,
 	)
 	return err
+}
+
+const updateRecord = `-- name: UpdateRecord :one
+UPDATE records SET data = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, artifact_id, collection, author, data, created_at, updated_at
+`
+
+type UpdateRecordParams struct {
+	Data string `json:"data"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) UpdateRecord(ctx context.Context, arg UpdateRecordParams) (Record, error) {
+	row := q.db.QueryRowContext(ctx, updateRecord, arg.Data, arg.ID)
+	var i Record
+	err := row.Scan(
+		&i.ID,
+		&i.ArtifactID,
+		&i.Collection,
+		&i.Author,
+		&i.Data,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

@@ -138,6 +138,19 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
+	// The owner hears of every comment, and the people in a thread of its replies.
+	kind, to := "comment", []string{a.Owner}
+	if c.ParentID != nil {
+		kind = "reply"
+		authors, err := s.store.q.ThreadAuthors(ctx, *c.ParentID)
+		if err != nil {
+			return err
+		}
+		to = append(to, authors...)
+	}
+	if err := s.tell(r, a, kind, &c.ID, c.Body, to...); err != nil {
+		return err
+	}
 	s.notify(artifactKey(a.ID), ownerKey(a.Owner))
 	writeJSON(w, 200, commentOf(c))
 	return nil

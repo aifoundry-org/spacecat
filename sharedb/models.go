@@ -67,10 +67,34 @@ type Migration struct {
 	AppliedAt time.Time `json:"applied_at"`
 }
 
+type Notice struct {
+	ID         int64     `json:"id"`
+	Recipient  string    `json:"recipient"`
+	Actor      string    `json:"actor"`
+	Agent      bool      `json:"agent"`
+	Kind       string    `json:"kind"`
+	ArtifactID int64     `json:"artifact_id"`
+	CommentID  *int64    `json:"comment_id"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"created_at"`
+	Seen       bool      `json:"seen"`
+	Pushed     bool      `json:"pushed"`
+}
+
 type Reaction struct {
 	CommentID int64  `json:"comment_id"`
 	Author    string `json:"author"`
 	Emoji     string `json:"emoji"`
+}
+
+type Record struct {
+	ID         int64     `json:"id"`
+	ArtifactID int64     `json:"artifact_id"`
+	Collection string    `json:"collection"`
+	Author     string    `json:"author"`
+	Data       string    `json:"data"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type Seen struct {

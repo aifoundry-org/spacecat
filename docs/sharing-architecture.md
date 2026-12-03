@@ -170,17 +170,19 @@ agent, opened by you. It must not be able to act as you. Three layers:
    cross-site, and the page cannot forge that header.
 3. **A narrow message channel.** The page and the viewer talk only by
    `postMessage`. The viewer accepts messages only from its own frame, and
-   treats them as hints about where the reader clicked. It never writes
-   because a page said so: every comment is posted by the viewer after the
-   reader types and sends it. In the other direction the viewer sends block
-   ids, quoted words and counts, never comment text.
+   treats them as hints about where the reader clicked. It never posts a
+   comment because a page said so: the reader types and sends it. In the
+   other direction the viewer sends block ids, quoted words and counts,
+   never comment text.
+
+   One kind of write does start in the page: records (below).
 
 The page may load scripts, fonts and images over HTTPS. That means it can
 tell an outside server that it was opened, which is accepted.
 
 ### Anchoring comments to the page
 
-The service appends one script, `anchor.js`, to every HTML page it serves,
+The service appends a script, `anchor.js`, to every HTML page it serves,
 and to the HTML it renders from Markdown. Inside the frame it:
 
 - names each block (heading, paragraph, list item, table, figure…) with its
@@ -199,6 +201,52 @@ reading comments from the command line sees, and what survives if the
 block later changes.
 
 Markdown is rendered on the server, with raw HTML in the source dropped.
+
+## Records: what readers save through a page
+
+A page can collect answers: an RSVP, a poll, a sign-up sheet. A record is a
+JSON object (16 KB at most) in a named collection of one page, stamped by
+the service with its author. Everyone who can open the page can read its
+records; the author, the owner and editors can change one. Records outlive
+versions.
+
+The page cannot reach the API, so the service puts a second script,
+`page.js`, first in every page. It defines `window.share` (`viewer()`,
+`records.list/add/update/remove/onChange`) and makes `<form
+data-share-form="NAME">` save itself. Each call is a message to the viewer,
+which makes the API request as the reader and messages the answer back.
+
+This is the one place where a page causes a write in the reader's name, so
+it is fenced:
+
+- the viewer only ever touches the records of the page it is showing;
+- it saves only while the browser reports a fresh click or key press by
+  the reader (`navigator.userActivation.isActive`, which a click inside
+  the frame also sets for the viewer). A page cannot save on load or on a
+  timer;
+- the first save of a visit shows the reader "Saved to this page as @you";
+- the author is set by the service, so a page can make a reader's click
+  save something misleading, but cannot save as anyone else.
+
+A page learns its reader's name through `share.viewer()`, and may load
+things over HTTPS, so a page can tell an outside server who opened it.
+Share pages only with people you would tell that.
+
+The owner reads answers in the viewer (the answers chip: a table per
+collection and a CSV download) or with `shelley share records PAGE`.
+
+## Notices
+
+The service keeps a line for each thing a person should hear of: a comment
+on their page, a reply in a thread they wrote in, a page shared with them,
+an answer to their form. The list of pages shows the unread ones first;
+opening the page marks them read.
+
+Each user's Shelley holds a second long request open
+(`/api/notices/push`) and passes every new notice to that user's own
+notification channels (browser, ntfy, Discord, email: whatever they set up
+in Shelley) as a `notice` event. The service itself sends nothing to
+anyone and needs no mail setup.
 
 ## What Shelley does
 
