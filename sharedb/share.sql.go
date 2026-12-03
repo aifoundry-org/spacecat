@@ -225,41 +225,6 @@ func (q *Queries) CreateRecord(ctx context.Context, arg CreateRecordParams) (Rec
 	return i, err
 }
 
-const createVersion = `-- name: CreateVersion :one
-INSERT INTO versions (artifact_id, number, author, agent, message, manifest)
-VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM versions WHERE artifact_id = ?1), ?2, ?3, ?4, ?5)
-RETURNING artifact_id, number, author, agent, message, manifest, created_at
-`
-
-type CreateVersionParams struct {
-	ArtifactID int64  `json:"artifact_id"`
-	Author     string `json:"author"`
-	Agent      bool   `json:"agent"`
-	Message    string `json:"message"`
-	Manifest   string `json:"manifest"`
-}
-
-func (q *Queries) CreateVersion(ctx context.Context, arg CreateVersionParams) (Version, error) {
-	row := q.db.QueryRowContext(ctx, createVersion,
-		arg.ArtifactID,
-		arg.Author,
-		arg.Agent,
-		arg.Message,
-		arg.Manifest,
-	)
-	var i Version
-	err := row.Scan(
-		&i.ArtifactID,
-		&i.Number,
-		&i.Author,
-		&i.Agent,
-		&i.Message,
-		&i.Manifest,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const deleteArtifact = `-- name: DeleteArtifact :exec
 DELETE FROM artifacts WHERE id = ?
 `
@@ -511,49 +476,6 @@ func (q *Queries) GetSeen(ctx context.Context, arg GetSeenParams) (int64, error)
 	var version int64
 	err := row.Scan(&version)
 	return version, err
-}
-
-const getVersion = `-- name: GetVersion :one
-SELECT artifact_id, number, author, agent, message, manifest, created_at FROM versions WHERE artifact_id = ? AND number = ?
-`
-
-type GetVersionParams struct {
-	ArtifactID int64 `json:"artifact_id"`
-	Number     int64 `json:"number"`
-}
-
-func (q *Queries) GetVersion(ctx context.Context, arg GetVersionParams) (Version, error) {
-	row := q.db.QueryRowContext(ctx, getVersion, arg.ArtifactID, arg.Number)
-	var i Version
-	err := row.Scan(
-		&i.ArtifactID,
-		&i.Number,
-		&i.Author,
-		&i.Agent,
-		&i.Message,
-		&i.Manifest,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const latestVersion = `-- name: LatestVersion :one
-SELECT artifact_id, number, author, agent, message, manifest, created_at FROM versions WHERE artifact_id = ? ORDER BY number DESC LIMIT 1
-`
-
-func (q *Queries) LatestVersion(ctx context.Context, artifactID int64) (Version, error) {
-	row := q.db.QueryRowContext(ctx, latestVersion, artifactID)
-	var i Version
-	err := row.Scan(
-		&i.ArtifactID,
-		&i.Number,
-		&i.Author,
-		&i.Agent,
-		&i.Message,
-		&i.Manifest,
-		&i.CreatedAt,
-	)
-	return i, err
 }
 
 const listArtifacts = `-- name: ListArtifacts :many
@@ -1044,41 +966,6 @@ func (q *Queries) ListUnpushedNotices(ctx context.Context, recipient string) ([]
 			&i.Owner,
 			&i.Slug,
 			&i.Title,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listVersions = `-- name: ListVersions :many
-SELECT artifact_id, number, author, agent, message, manifest, created_at FROM versions WHERE artifact_id = ? ORDER BY number DESC
-`
-
-func (q *Queries) ListVersions(ctx context.Context, artifactID int64) ([]Version, error) {
-	rows, err := q.db.QueryContext(ctx, listVersions, artifactID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Version{}
-	for rows.Next() {
-		var i Version
-		if err := rows.Scan(
-			&i.ArtifactID,
-			&i.Number,
-			&i.Author,
-			&i.Agent,
-			&i.Message,
-			&i.Manifest,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

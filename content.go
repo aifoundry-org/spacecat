@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -37,14 +38,14 @@ var pageTagAfter = []*regexp.Regexp{
 }
 
 // entry picks the file a version opens with.
-func entry(m map[string]string) string {
+func entry(names []string) string {
 	for _, p := range []string{"index.html", "index.md", "README.md"} {
-		if _, ok := m[p]; ok {
+		if slices.Contains(names, p) {
 			return p
 		}
 	}
 	first := ""
-	for p := range m {
+	for _, p := range names {
 		ext := path.Ext(p)
 		if (ext == ".html" || ext == ".md") && (first == "" || p < first) {
 			first = p
@@ -63,21 +64,21 @@ func (s *Server) handleContent(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m, err := manifestOf(v)
-	if err != nil {
-		return err
-	}
+	repo := s.store.repo(a)
 	p := r.PathValue("path")
 	if p == "" {
-		p = entry(m)
+		names, err := repo.files(r.Context(), v.Commit)
+		if err != nil {
+			return err
+		}
+		p = entry(names)
 	}
-	sum, ok := m[p]
-	if !ok {
-		return errf(404, "not_found", "Version %d has no file %q.", v.Number, p)
-	}
-	data, err := s.store.blob(sum)
+	data, ok, err := repo.file(r.Context(), v.Commit, p)
 	if err != nil {
 		return err
+	}
+	if !ok {
+		return errf(404, "not_found", "Version %d has no file %q.", v.Number, p)
 	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", contentCSP)

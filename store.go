@@ -5,10 +5,8 @@ package share
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"embed"
-	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -26,17 +24,18 @@ import (
 //go:embed schema/*.sql
 var schemaFS embed.FS
 
-// Store is the service's state: a SQLite database and content-addressed files.
+// Store is the service's state: a git repository per page for its files and
+// versions, and a SQLite database for everything around them.
 type Store struct {
 	db    *sql.DB
 	q     *sharedb.Queries
-	blobs string
+	pages string
 }
 
 // OpenStore opens (creating and migrating as needed) the state under dir.
 func OpenStore(ctx context.Context, dir string) (*Store, error) {
-	blobs := filepath.Join(dir, "blobs")
-	if err := os.MkdirAll(blobs, 0o700); err != nil {
+	pages := filepath.Join(dir, "pages")
+	if err := os.MkdirAll(pages, 0o700); err != nil {
 		return nil, err
 	}
 	dsn := "file:" + (&url.URL{Path: filepath.Join(dir, "share.db")}).EscapedPath() +
@@ -47,7 +46,7 @@ func OpenStore(ctx context.Context, dir string) (*Store, error) {
 	}
 	// One connection: writes are rare and small, and it keeps transactions simple.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, q: sharedb.New(db), blobs: blobs}
+	s := &Store{db: db, q: sharedb.New(db), pages: pages}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -106,29 +105,7 @@ func (s *Store) tx(ctx context.Context, fn func(*sharedb.Queries, *sql.Tx) error
 	return tx.Commit()
 }
 
-// putBlob stores data under its SHA-256 and returns the hex digest.
-func (s *Store) putBlob(data []byte) (string, error) {
-	sum := sha256.Sum256(data)
-	name := hex.EncodeToString(sum[:])
-	path := filepath.Join(s.blobs, name)
-	if _, err := os.Stat(path); err == nil {
-		return name, nil
-	}
-	tmp, err := os.CreateTemp(s.blobs, "tmp-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	return name, os.Rename(tmp.Name(), path)
-}
-
-func (s *Store) blob(sum string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(s.blobs, sum))
+// repo is where a page's files and history live.
+func (s *Store) repo(a sharedb.Artifact) repo {
+	return repo(filepath.Join(s.pages, url.PathEscape(a.Owner), a.Slug+".git"))
 }

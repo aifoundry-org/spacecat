@@ -51,20 +51,6 @@ WHERE a.access = 'everyone'
         ) AS x WHERE x.principal IN (sqlc.slice('principals')))
 ORDER BY a.updated_at DESC;
 
--- name: CreateVersion :one
-INSERT INTO versions (artifact_id, number, author, agent, message, manifest)
-VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM versions WHERE artifact_id = ?1), ?2, ?3, ?4, ?5)
-RETURNING *;
-
--- name: ListVersions :many
-SELECT * FROM versions WHERE artifact_id = ? ORDER BY number DESC;
-
--- name: GetVersion :one
-SELECT * FROM versions WHERE artifact_id = ? AND number = ?;
-
--- name: LatestVersion :one
-SELECT * FROM versions WHERE artifact_id = ? ORDER BY number DESC LIMIT 1;
-
 -- name: SetGrant :exec
 INSERT INTO grants (artifact_id, principal, role) VALUES (?, ?, ?)
 ON CONFLICT (artifact_id, principal) DO UPDATE SET role = excluded.role;

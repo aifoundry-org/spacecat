@@ -28,11 +28,7 @@ var (
 var lintForm = regexp.MustCompile(`(?i)<form\b[^>]*>`)
 
 func lint(files map[string][]byte, description string) []string {
-	names := map[string]string{}
-	for p := range files {
-		names[p] = ""
-	}
-	first := entry(names)
+	first := entry(slices.Collect(maps.Keys(files)))
 	var out []string
 	if description == "" && !lintMetaDesc.Match(files[first]) {
 		out = append(out, "No description. Pass -description with one line on what the page is; lists of pages show it.")

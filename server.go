@@ -11,7 +11,9 @@ import (
 	"html"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -329,12 +331,11 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 	if a.Status != "" {
 		out.Status = json.RawMessage(a.Status)
 	}
-	v, err := s.store.q.LatestVersion(ctx, a.ID)
-	if err == nil {
-		out.Version = v.Number
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	vs, err := s.store.repo(a).versions(ctx)
+	if err != nil {
 		return out, err
 	}
+	out.Version = int64(len(vs))
 	comments, err := s.store.q.ListComments(ctx, a.ID)
 	if err != nil {
 		return out, err
@@ -452,17 +453,14 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 	if req.Slug == "" || req.Slug != Slugify(req.Slug) {
 		return errf(400, "bad_request", "Give a title, or a slug of lowercase letters, digits and dashes.")
 	}
+	delete(req.Files, metaFile)
 	for p := range req.Files {
 		if !fs.ValidPath(p) || p == "." {
 			return errf(400, "bad_request", "Bad file path %q: use relative paths inside the page's folder.", p)
 		}
 	}
 	if req.Description == "" {
-		names := map[string]string{}
-		for p := range req.Files {
-			names[p] = ""
-		}
-		if m := metaDescription.FindSubmatch(req.Files[entry(names)]); m != nil {
+		if m := metaDescription.FindSubmatch(req.Files[entry(slices.Collect(maps.Keys(req.Files)))]); m != nil {
 			req.Description = html.UnescapeString(string(m[1]))
 		}
 	}
@@ -517,42 +515,22 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 			}
 			return nil
 		}
-		latest, err := q.LatestVersion(ctx, a.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if !req.Replace && latest.Number > 0 {
-			seen, err := q.GetSeen(ctx, sharedb.GetSeenParams{ArtifactID: a.ID, Principal: v.Name})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if seen < latest.Number {
-				return errf(409, "conflict",
-					"@%s/%s is at version %d, by %s, which you have not read. Read it with `shelley share read @%s/%s`, carry your change over, and publish again; or pass -replace to overwrite it.",
-					a.Owner, a.Slug, latest.Number, latest.Author, a.Owner, a.Slug)
-			}
-		}
-		manifest := map[string]string{}
-		for p, data := range req.Files {
-			if manifest[p], err = s.store.putBlob(data); err != nil {
-				return err
-			}
-		}
-		mj, _ := json.Marshal(manifest)
-		if string(mj) == latest.Manifest {
-			return errf(409, "unchanged", "Nothing changed: this is the same as version %d.", latest.Number)
-		}
-		nv, err := q.CreateVersion(ctx, sharedb.CreateVersionParams{
-			ArtifactID: a.ID, Author: v.Name, Agent: v.Agent, Message: req.Message, Manifest: string(mj),
-		})
+		repo := s.store.repo(a)
+		latest, err := s.latest(ctx, a)
 		if err != nil {
 			return err
 		}
-		if err := q.SetSeen(ctx, sharedb.SetSeenParams{ArtifactID: a.ID, Principal: v.Name, Version: nv.Number}); err != nil {
+		if !req.Replace {
+			if err := hasRead(ctx, q, a, v, latest); err != nil {
+				return err
+			}
+		}
+		commit, err := repo.propose(ctx, latest.Commit, req.Files, meta{a.Title, a.Description}, v, req.Message, time.Now())
+		if err != nil {
 			return err
 		}
-		a.Status = "" // a publish ends "working on it"
-		return q.UpdateArtifact(ctx, updateParams(a))
+		_, err = s.accept(ctx, q, &a, v, latest, commit)
+		return err
 	})
 	if err != nil {
 		return err
@@ -614,6 +592,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if err := s.store.q.DeleteArtifact(r.Context(), a.ID); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(string(s.store.repo(a))); err != nil {
 		return err
 	}
 	s.notify(artifactKey(a.ID))
@@ -703,6 +684,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) error {
 
 type versionJSON struct {
 	Number    int64     `json:"number"`
+	Commit    string    `json:"commit"`
 	Author    string    `json:"author"`
 	Agent     bool      `json:"agent"`
 	Message   string    `json:"message"`
@@ -710,9 +692,52 @@ type versionJSON struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func manifestOf(v sharedb.Version) (map[string]string, error) {
-	m := map[string]string{}
-	return m, json.Unmarshal([]byte(v.Manifest), &m)
+// latest is the page's newest version; the zero version if it has none.
+func (s *Server) latest(ctx context.Context, a sharedb.Artifact) (version, error) {
+	vs, err := s.store.repo(a).versions(ctx)
+	if err != nil || len(vs) == 0 {
+		return version{}, err
+	}
+	return vs[len(vs)-1], nil
+}
+
+// hasRead refuses a change by someone who has not read what it replaces.
+func hasRead(ctx context.Context, q *sharedb.Queries, a sharedb.Artifact, v Viewer, latest version) error {
+	seen, err := q.GetSeen(ctx, sharedb.GetSeenParams{ArtifactID: a.ID, Principal: v.Name})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if seen < latest.Number {
+		return errf(409, "conflict",
+			"@%s/%s is at version %d, by %s, which you have not read. Read it with `shelley share read @%s/%s`, carry your change over, and publish again; or pass -replace to overwrite it.",
+			a.Owner, a.Slug, latest.Number, latest.Author, a.Owner, a.Slug)
+	}
+	return nil
+}
+
+// accept makes commit, proposed on top of latest, the page's newest version
+// and returns its number. Every new version goes through here, however it
+// was made: it must change something, and main must not have moved.
+func (s *Server) accept(ctx context.Context, q *sharedb.Queries, a *sharedb.Artifact, v Viewer, latest version, commit string) (int64, error) {
+	repo := s.store.repo(*a)
+	if latest.Commit != "" {
+		same, err := repo.sameTree(ctx, latest.Commit, commit)
+		if err != nil {
+			return 0, err
+		}
+		if same {
+			return 0, errf(409, "unchanged", "Nothing changed: this is the same as version %d.", latest.Number)
+		}
+	}
+	if err := repo.advance(ctx, latest.Commit, commit); err != nil {
+		return 0, err
+	}
+	n := latest.Number + 1
+	if err := q.SetSeen(ctx, sharedb.SetSeenParams{ArtifactID: a.ID, Principal: v.Name, Version: n}); err != nil {
+		return 0, err
+	}
+	a.Status = "" // a new version ends "working on it"
+	return n, q.UpdateArtifact(ctx, updateParams(*a))
 }
 
 func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) error {
@@ -720,23 +745,20 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.store.q.ListVersions(r.Context(), a.ID)
+	repo := s.store.repo(a)
+	vs, err := repo.versions(r.Context())
 	if err != nil {
 		return err
 	}
 	out := []versionJSON{}
-	for _, v := range rows {
-		m, err := manifestOf(v)
+	for _, v := range vs {
+		files, err := repo.files(r.Context(), v.Commit)
 		if err != nil {
 			return err
 		}
-		files := make([]string, 0, len(m))
-		for p := range m {
-			files = append(files, p)
-		}
-		slices.Sort(files)
-		out = append(out, versionJSON{v.Number, v.Author, v.Agent, v.Message, files, v.CreatedAt})
+		out = append(out, versionJSON{v.Number, v.Commit, v.Author, v.Agent, v.Message, files, v.CreatedAt})
 	}
+	slices.Reverse(out) // newest first
 	writeJSON(w, 200, out)
 	return nil
 }
@@ -752,45 +774,49 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return errf(400, "bad_request", "%v", err)
 	}
-	old, err := s.store.q.GetVersion(r.Context(), sharedb.GetVersionParams{ArtifactID: a.ID, Number: req.Version})
-	if errors.Is(err, sql.ErrNoRows) {
-		return errf(404, "not_found", "@%s/%s has no version %d.", a.Owner, a.Slug, req.Version)
-	}
+	ctx := r.Context()
+	old, err := s.version(ctx, a, strconv.FormatInt(req.Version, 10))
 	if err != nil {
 		return err
 	}
 	v := viewerOf(r)
-	nv, err := s.store.q.CreateVersion(r.Context(), sharedb.CreateVersionParams{
-		ArtifactID: a.ID, Author: v.Name, Agent: v.Agent, Message: fmt.Sprintf("Restored version %d", old.Number), Manifest: old.Manifest,
+	var n int64
+	err = s.store.tx(ctx, func(q *sharedb.Queries, _ *sql.Tx) error {
+		latest, err := s.latest(ctx, a)
+		if err != nil {
+			return err
+		}
+		commit, err := s.store.repo(a).repropose(ctx, latest.Commit, old.Commit, v, fmt.Sprintf("Restored version %d", old.Number))
+		if err != nil {
+			return err
+		}
+		n, err = s.accept(ctx, q, &a, v, latest, commit)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if err := s.store.q.UpdateArtifact(r.Context(), updateParams(a)); err != nil {
-		return err
-	}
 	s.notify(artifactKey(a.ID))
-	writeJSON(w, 200, map[string]any{"version": nv.Number})
+	writeJSON(w, 200, map[string]any{"version": n})
 	return nil
 }
 
-// version returns the numbered version, or the latest for 0 or "latest".
-func (s *Server) version(ctx context.Context, a sharedb.Artifact, spec string) (sharedb.Version, error) {
-	var v sharedb.Version
-	var err error
-	if spec == "" || spec == "latest" {
-		v, err = s.store.q.LatestVersion(ctx, a.ID)
-	} else {
-		n, perr := strconv.ParseInt(spec, 10, 64)
-		if perr != nil {
-			return v, errf(400, "bad_request", "Bad version %q.", spec)
+// version returns the numbered version, or the newest for "" or "latest".
+func (s *Server) version(ctx context.Context, a sharedb.Artifact, spec string) (version, error) {
+	vs, err := s.store.repo(a).versions(ctx)
+	if err != nil {
+		return version{}, err
+	}
+	n := int64(len(vs))
+	if spec != "" && spec != "latest" {
+		if n, err = strconv.ParseInt(spec, 10, 64); err != nil {
+			return version{}, errf(400, "bad_request", "Bad version %q.", spec)
 		}
-		v, err = s.store.q.GetVersion(ctx, sharedb.GetVersionParams{ArtifactID: a.ID, Number: n})
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return v, errf(404, "not_found", "@%s/%s has no version %s.", a.Owner, a.Slug, spec)
+	if n < 1 || n > int64(len(vs)) {
+		return version{}, errf(404, "not_found", "@%s/%s has no version %s.", a.Owner, a.Slug, spec)
 	}
-	return v, err
+	return vs[n-1], nil
 }
 
 // handleFile returns one published file as it was uploaded.
@@ -803,17 +829,12 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m, err := manifestOf(v)
+	data, ok, err := s.store.repo(a).file(r.Context(), v.Commit, r.PathValue("path"))
 	if err != nil {
 		return err
 	}
-	sum, ok := m[r.PathValue("path")]
 	if !ok {
 		return errf(404, "not_found", "Version %d has no file %q.", v.Number, r.PathValue("path"))
-	}
-	data, err := s.store.blob(sum)
-	if err != nil {
-		return err
 	}
 	if err := s.store.q.SetSeen(r.Context(), sharedb.SetSeenParams{ArtifactID: a.ID, Principal: viewerOf(r).Name, Version: v.Number}); err != nil {
 		return err

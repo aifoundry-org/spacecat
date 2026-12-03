@@ -103,13 +103,3 @@ type Seen struct {
 	Principal  string `json:"principal"`
 	Version    int64  `json:"version"`
 }
-
-type Version struct {
-	ArtifactID int64     `json:"artifact_id"`
-	Number     int64     `json:"number"`
-	Author     string    `json:"author"`
-	Agent      bool      `json:"agent"`
-	Message    string    `json:"message"`
-	Manifest   string    `json:"manifest"`
-	CreatedAt  time.Time `json:"created_at"`
-}

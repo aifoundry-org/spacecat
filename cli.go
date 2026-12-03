@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,13 +197,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		first := entry(func() map[string]string {
-			m := map[string]string{}
-			for p := range req.Files {
-				m[p] = ""
-			}
-			return m
-		}())
+		first := entry(slices.Collect(maps.Keys(req.Files)))
 		if first == "" {
 			return fmt.Errorf("%s has no .html or .md file to open", src)
 		}
@@ -311,13 +307,9 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			}
 			v = versions[i]
 		}
-		m := map[string]string{}
-		for _, f := range v.Files {
-			m[f] = ""
-		}
 		q := "?version=" + strconv.FormatInt(v.Number, 10)
 		if *out == "" {
-			data, err := c.Raw(ctx, "GET", path+"/files/"+entry(m)+q, nil)
+			data, err := c.Raw(ctx, "GET", path+"/files/"+entry(v.Files)+q, nil)
 			if err != nil {
 				return err
 			}

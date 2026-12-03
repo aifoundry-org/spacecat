@@ -127,8 +127,8 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 		}
 		req.Block, req.BlockText, req.Quote = "", "", ""
 	}
-	latest, err := s.store.q.LatestVersion(ctx, a.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	latest, err := s.latest(ctx, a)
+	if err != nil {
 		return err
 	}
 	v := viewerOf(r)

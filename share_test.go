@@ -3,8 +3,13 @@ package share
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -451,5 +456,50 @@ func TestAnsweredAndNamedPeople(t *testing.T) {
 	w.call("bob", "GET", "/api/a/ann/doc", nil, &a)
 	if !slices.Equal(a.People, []string{"ann", "bob", "cat"}) {
 		t.Fatalf("people: %v", a.People)
+	}
+}
+
+// A page's files and history are an ordinary git repository.
+func TestPagesAreGitRepos(t *testing.T) {
+	w := newWorld(t)
+	files := map[string][]byte{"index.html": []byte("<p>one</p>"), "img/a b.png": {0, 1, 2}, metaFile: []byte("mine")}
+	w.publish("ann", publishRequest{Slug: "doc", Title: "Doc", Files: files, Message: "first\n\nwith a body"})
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/artifacts", publishRequest{Slug: "doc", Files: onePage("<p>two</p>")}, nil)
+
+	var vs []versionJSON
+	w.call("ann", "GET", "/api/a/ann/doc/versions", nil, &vs)
+	if len(vs) != 2 || vs[0].Number != 2 || vs[0].Agent || vs[0].Message != "Published" ||
+		!vs[1].Agent || vs[1].Message != "first\n\nwith a body" || !slices.Equal(vs[1].Files, []string{"img/a b.png", "index.html"}) {
+		t.Fatalf("versions: %+v", vs)
+	}
+	if res := w.call("ann", "GET", "/api/a/ann/doc/files/"+metaFile+"?version=1", nil, nil); res.StatusCode != 404 {
+		t.Fatalf("the description file is served as a page file: %d", res.StatusCode)
+	}
+
+	dir := filepath.Join(w.srv.store.pages, "ann", "doc.git")
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"--git-dir", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if got := git("log", "--format=%H %an", "main"); got != vs[0].Commit+" ann\n"+vs[1].Commit+" ann" {
+		t.Fatalf("git log: %q", got)
+	}
+	if got := git("show", "main~1:"+metaFile); !strings.Contains(got, `"title": "Doc"`) {
+		t.Fatalf("description file: %q", got)
+	}
+	if got := git("fsck", "--strict"); strings.Contains(got, "error") {
+		t.Fatalf("fsck: %s", got)
+	}
+
+	// Restoring what is already newest changes nothing; deleting the page deletes the repository.
+	if res := w.call("ann", "POST", "/api/a/ann/doc/restore", map[string]int64{"version": 2}, nil); res.StatusCode != 409 {
+		t.Fatalf("restore of the newest: %d", res.StatusCode)
+	}
+	w.call("ann", "DELETE", "/api/a/ann/doc", nil, nil)
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("repository survived its page: %v", err)
 	}
 }
