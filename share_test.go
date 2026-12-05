@@ -279,6 +279,22 @@ func TestLinkTailnetLogin(t *testing.T) {
 	}
 }
 
+func TestSlugAndDescription(t *testing.T) {
+	if got := SlugFor("Arguing the chip into existence · Hardware/software co-design, 2017–2024"); got != "arguing-the-chip-into-existence" {
+		t.Fatal(got)
+	}
+	if got := SlugFor(strings.Repeat("a", 60)); len(got) != 40 {
+		t.Fatal(got)
+	}
+	page := `<html><head><style>p{}</style></head><body><h1>T</h1><p class="lead">Six <b>arguments</b> that &amp; shaped it.</p><p>More.</p>`
+	if got := describePage([]byte(page)); got != "Six arguments that & shaped it." {
+		t.Fatalf("%q", got)
+	}
+	if got := describePage([]byte(`<meta name="description" content="From meta">` + page)); got != "From meta" {
+		t.Fatal(got)
+	}
+}
+
 func TestLint(t *testing.T) {
 	good := `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>T</title><style>main{max-width:700px;width:100%}</style></head><body><svg></svg><img src="img/a.png"><a href="https://x.test/">x</a><a href="#top">t</a></body></html>`

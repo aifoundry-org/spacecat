@@ -31,7 +31,7 @@ func lint(files map[string][]byte, description string) []string {
 	first := entry(slices.Collect(maps.Keys(files)))
 	var out []string
 	if description == "" && !lintMetaDesc.Match(files[first]) {
-		out = append(out, "No description. Pass -description with one line on what the page is; lists of pages show it.")
+		out = append(out, "No description, so lists of pages show the start of its first paragraph. Pass -description with one line on what the page is.")
 	}
 	if path.Ext(first) == ".md" {
 		return out

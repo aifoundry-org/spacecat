@@ -461,6 +461,19 @@ func Slugify(s string) string {
 	return strings.Trim(slugRE.ReplaceAllString(strings.ToLower(s), "-"), "-")
 }
 
+// SlugFor makes the slug of a page from its title: at most 40 characters,
+// cut between words.
+func SlugFor(title string) string {
+	slug := Slugify(title)
+	if len(slug) <= 40 {
+		return slug
+	}
+	if i := strings.LastIndex(slug[:41], "-"); i > 0 {
+		return slug[:i]
+	}
+	return slug[:40]
+}
+
 type publishRequest struct {
 	Owner          string            `json:"owner"` // default: the caller
 	Slug           string            `json:"slug"`  // default: from the title
@@ -477,7 +490,24 @@ type publishRequest struct {
 
 const maxPublish = 64 << 20
 
-var metaDescription = regexp.MustCompile(`(?i)<meta\s+name=["']description["']\s+content="([^"]*)"`)
+var (
+	metaDescription = regexp.MustCompile(`(?i)<meta\s+name=["']description["']\s+content="([^"]*)"`)
+	firstParagraph  = regexp.MustCompile(`(?is)<p[\s>][^<]*(?:<[^/p][^>]*>[^<]*|</[^p][^>]*>[^<]*)*`)
+	tagRE           = regexp.MustCompile(`<[^>]*>`)
+)
+
+// describePage is the description of a page that came with none: its meta
+// description, or the start of its first paragraph.
+func describePage(page []byte) string {
+	if m := metaDescription.FindSubmatch(page); m != nil {
+		return html.UnescapeString(string(m[1]))
+	}
+	text := strings.Join(strings.Fields(html.UnescapeString(tagRE.ReplaceAllString(string(firstParagraph.Find(page)), " "))), " ")
+	if r := []rune(text); len(r) > 200 {
+		text = strings.TrimSpace(string(r[:200])) + "…"
+	}
+	return text
+}
 
 func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
@@ -489,7 +519,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 		req.Owner = v.Name
 	}
 	if req.Slug == "" {
-		req.Slug = Slugify(req.Title)
+		req.Slug = SlugFor(req.Title)
 	}
 	if req.Slug == "" || req.Slug != Slugify(req.Slug) {
 		return errf(400, "bad_request", "Give a title, or a slug of lowercase letters, digits and dashes.")
@@ -500,10 +530,9 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 			return errf(400, "bad_request", "Bad file path %q: use relative paths inside the page's folder.", p)
 		}
 	}
-	if req.Description == "" {
-		if m := metaDescription.FindSubmatch(req.Files[entry(slices.Collect(maps.Keys(req.Files)))]); m != nil {
-			req.Description = html.UnescapeString(string(m[1]))
-		}
+	given := req.Description
+	if given == "" && len(req.Files) > 0 {
+		req.Description = describePage(req.Files[entry(slices.Collect(maps.Keys(req.Files)))])
 	}
 	ctx := r.Context()
 	var a sharedb.Artifact
@@ -586,7 +615,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 	}
 	d.Grants = nil
 	if len(req.Files) > 0 {
-		d.Warnings = lint(req.Files, a.Description)
+		d.Warnings = lint(req.Files, given)
 	}
 	writeJSON(w, 200, d)
 	return nil
