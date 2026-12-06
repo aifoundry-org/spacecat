@@ -98,7 +98,7 @@ document.addEventListener("keydown", (e) => {
 
 async function dashboard() {
   const [me, list, notices] = await Promise.all([api("GET", "/me"), api("GET", "/artifacts"), api("GET", "/notices")]);
-  const said = (n) => (n.agent ? "🐚 " : "") + ({ comment: "commented on", reply: "replied on", mention: "mentioned you on", shared: "shared with you", record: "answered" })[n.kind];
+  const said = (n) => (n.agent ? "🐚 " : "") + ({ comment: "commented on", reply: "replied on", mention: "mentioned you on", failed: "could not answer a comment on", shared: "shared with you", record: "answered" })[n.kind];
   document.title = "Shared pages";
   app.replaceChildren(h("div", { class: "dash" },
     h("h1", null, "🐚 Shared pages"),
@@ -548,7 +548,13 @@ const drafts = new Map(); // thread id -> reply being typed, kept across redraws
 function threadEl(t) {
   const reply = h("textarea", { rows: 1, placeholder: "Reply… @ names a person or Shelley", "aria-label": "Reply", value: drafts.get(t.id) || "" });
   mentions(reply);
-  const asked = [t, ...t.replies].filter((c) => c.asked && !c.answered);
+  const all = [t, ...t.replies];
+  const asked = all.filter((c) => c.asked && !c.answered && !c.failed);
+  const failed = all.filter((c) => c.asked && !c.answered && c.failed);
+  // Shelley's turn ended and it said nothing here after the last thing it was asked.
+  const last = all.findLast((c) => c.asked);
+  const silent = last && last.answered && !all.some((c) => c.agent && c.id > last.id);
+  const retry = () => Promise.all(failed.map((c) => api("POST", `${S.path}/comments/${c.id}/retry`))).then(refresh, fail);
   reply.addEventListener("input", () => drafts.set(t.id, reply.value));
   reply.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); drafts.delete(t.id); post({ parent_id: t.id, body: reply.value }); }
@@ -559,11 +565,14 @@ function threadEl(t) {
       onclick: () => frame.contentWindow.postMessage({ shelleyShare: true, type: "scroll-to", block: t.block }, "*") },
     h("span", { class: "blk" }, "ON"), h("q", null, t.quote || t.block_text || t.block), "↗"),
     t.research && h("div", { class: "research", title: "Shelley keeps this page from a conversation it only reads. Finding this out is work for that conversation." },
-      h("b", null, "Needs research"), " · ask for it in the conversation behind this page, then update the page"),
+      h("b", null, "Needs research"), t.handed ? " · asked in the conversation behind this page" : " · ask for it in the conversation behind this page, then update the page"),
     commentEl(t, t),
     t.replies.length > 0 && h("div", { class: "replies" }, t.replies.map((r) => commentEl(r, t))),
     asked.length > 0 && h("div", { class: "shelley-working", role: "status" }, "🐚 ",
       asked.some((c) => c.delivered) ? "Shelley is working" : "Reaching Shelley", h("span", { class: "dots", "aria-hidden": "true" }, h("i"), h("i"), h("i"))),
+    failed.length > 0 && h("div", { class: "shelley-failed", role: "status" }, h("span", null, "🐚 Shelley could not answer: ", failed[0].failed),
+      S.art.role === "owner" && h("button", { class: "link", onclick: retry }, "Try again")),
+    asked.length === 0 && failed.length === 0 && silent && h("div", { class: "shelley-silent" }, "🐚 Shelley finished without replying here"),
     h("div", { style: "margin-top:8px" }, reply));
 }
 

@@ -141,4 +141,9 @@ Typing `@` in any comment box lists the page's Shelley and the people the page
 is for (its owner, those it is shared with, and anyone who has commented). A
 named person gets a notice. While a comment meant for Shelley is unanswered the
 thread shows "Shelley is working…"; it clears when Shelley replies in the
-thread or the conversation's turn ends (`POST /api/inbox/done`).
+thread or the conversation's turn ends (`POST /api/inbox/done`). A turn that
+ends without a reply leaves "Shelley finished without replying here". A turn
+that breaks off (the model request failed, Shelley restarted, the
+conversation is gone) leaves "Shelley could not answer: <why>", tells the
+owner, and gives the owner a **Try again** that hands the same comment over
+again. Nothing retries by itself.

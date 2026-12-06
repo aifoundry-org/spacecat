@@ -172,13 +172,28 @@ SELECT DISTINCT author FROM comments WHERE id = sqlc.arg(thread) OR parent_id = 
 SELECT COUNT(*) FROM notices WHERE recipient = ? AND actor = ? AND kind = ? AND artifact_id = ? AND NOT seen;
 
 -- name: MarkThreadAnswered :exec
-UPDATE comments SET answered = TRUE WHERE asked AND (comments.id = sqlc.arg(thread) OR parent_id = sqlc.arg(thread));
+UPDATE comments SET answered = TRUE, failed = '' WHERE asked AND (comments.id = sqlc.arg(thread) OR parent_id = sqlc.arg(thread));
 
 -- name: MarkConversationAnswered :exec
 -- The conversation's turn ended: whatever it had been given, it is done with.
+-- What an earlier turn failed on was not part of this one.
 UPDATE comments SET answered = TRUE
-WHERE asked AND delivered AND NOT answered
+WHERE asked AND delivered AND NOT answered AND failed = ''
   AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ? AND a.conversation_id = ?);
+
+-- name: MarkConversationFailed :many
+-- The conversation's turn broke off: what it had been given is not dealt with.
+UPDATE comments SET failed = sqlc.arg(failed)
+WHERE asked AND delivered AND NOT answered AND failed = ''
+  AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = sqlc.arg(owner)
+    AND (a.conversation_id = sqlc.arg(conversation_id) OR sqlc.arg(conversation_id) = ''))
+RETURNING *;
+
+-- name: RetryComment :exec
+UPDATE comments SET delivered = FALSE, failed = '' WHERE id = ?;
+
+-- name: SetCommentHanded :exec
+UPDATE comments SET handed = TRUE WHERE id = ?;
 
 -- name: ListConversationArtifacts :many
 SELECT id FROM artifacts WHERE owner = ? AND conversation_id = ?;

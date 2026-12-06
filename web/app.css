@@ -175,3 +175,6 @@ a.btn{text-decoration:none;color:inherit}
 .fab-pill.ask{background:var(--amber);border-color:var(--amber-line)}
 .thread .research{background:var(--amber);border:1px solid var(--amber-line);border-radius:8px;padding:6px 9px;font-size:12px;margin-bottom:8px}
 @media (max-width:720px){.fab-row{right:12px;bottom:12px}.rail-open .fab-row{display:none}.fab-pill{max-width:calc(100vw - 90px);overflow:hidden;text-overflow:ellipsis}}
+.shelley-failed{margin-top:8px;background:#fdecec;border:1px solid #f0b4b4;border-radius:8px;padding:6px 9px;font-size:12px;display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+.shelley-failed .link{white-space:nowrap}
+.shelley-silent{margin-top:8px;color:var(--muted);font-size:12px}

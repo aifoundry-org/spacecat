@@ -41,6 +41,8 @@ func (n Notice) Text() string {
 		return who + " commented on “" + n.Title + "”"
 	case "reply":
 		return who + " replied on “" + n.Title + "”"
+	case "failed":
+		return who + " could not answer a comment on “" + n.Title + "”"
 	case "mention":
 		return who + " mentioned you on “" + n.Title + "”"
 	case "shared":

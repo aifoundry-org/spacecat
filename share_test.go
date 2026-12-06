@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -462,6 +463,46 @@ func TestAnsweredAndNamedPeople(t *testing.T) {
 		t.Fatal("turn ended, still unanswered")
 	}
 
+	// A turn that broke off leaves the comment open, says why, and tells the owner; she may have it tried again.
+	var c3 commentJSON
+	w.do(Viewer{Name: "cat"}, true, same, "POST", "/api/a/ann/doc/comments", map[string]any{"body": "@shelley and a date"}, &c3)
+	w.call("ann", "POST", "/api/inbox/ack", map[string]int64{"id": c3.ID}, nil)
+	w.call("ann", "POST", "/api/inbox/done", map[string]string{"conversation_id": "c1", "error": "out of LLM credits"}, nil)
+	if got := threads()[2]; got.Answered || got.Failed != "out of LLM credits" {
+		t.Fatalf("after a failed turn: %+v", got)
+	}
+	w.call("ann", "POST", "/api/inbox/done", map[string]string{"conversation_id": "c1"}, nil)
+	if got := threads()[2]; got.Answered || got.Failed == "" {
+		t.Fatalf("a later turn settled what an earlier one failed on: %+v", got)
+	}
+	var anns []Notice
+	w.do(Viewer{Name: "ann"}, false, nil, "GET", "/api/notices", nil, &anns)
+	if !slices.ContainsFunc(anns, func(n Notice) bool { return n.Kind == "failed" }) {
+		t.Fatalf("ann was not told: %+v", anns)
+	}
+	retry := fmt.Sprintf("/api/a/ann/doc/comments/%d/retry", c3.ID)
+	if res := w.do(Viewer{Name: "cat"}, true, same, "POST", retry, nil, nil); res.StatusCode != 403 {
+		t.Fatalf("an editor retried: %d", res.StatusCode)
+	}
+	if res := w.call("ann", "POST", retry, nil, nil); res.StatusCode != 403 {
+		t.Fatalf("the owner's Shelley retried: %d", res.StatusCode)
+	}
+	w.do(Viewer{Name: "ann"}, true, same, "POST", retry, nil, nil)
+	var again []Mention
+	if w.call("ann", "GET", "/api/inbox", nil, &again); len(again) != 1 || again[0].ID != c3.ID || threads()[2].Failed != "" {
+		t.Fatalf("after retry: inbox %+v", again)
+	}
+	// A Shelley that starts says so for all its conversations.
+	w.call("ann", "POST", "/api/inbox/ack", map[string]int64{"id": c3.ID}, nil)
+	w.call("ann", "POST", "/api/inbox/done", map[string]string{"error": "Shelley restarted before it answered"}, nil)
+	if got := threads()[2]; got.Failed == "" {
+		t.Fatal("a restart left the comment as being worked on")
+	}
+	w.call("ann", "POST", "/api/a/ann/doc/comments", map[string]any{"parent_id": c3.ID, "body": "done after all"}, nil)
+	if got := threads()[2]; !got.Answered || got.Failed != "" {
+		t.Fatalf("a reply did not settle it: %+v", got)
+	}
+
 	// Someone named with @ hears of it; the page says who can be named.
 	var notices []Notice
 	w.call("bob", "GET", "/api/notices", nil, &notices)
@@ -617,8 +658,12 @@ func TestQuestionsWaiting(t *testing.T) {
 	// An answer from a person settles a question; research stays until resolved.
 	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "the team", "parent_id": q.ID}, nil)
 	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "on it", "parent_id": need.ID}, nil)
-	if got := questions(); len(got) != 1 || got[0].ID != need.ID {
+	if got := questions(); len(got) != 1 || got[0].ID != need.ID || got[0].Handed {
 		t.Fatalf("after answers: %+v", got)
+	}
+	w.call("ann", "POST", "/api/a/ann/talk/comments/"+strconv.FormatInt(need.ID, 10)+"/handed", nil, nil)
+	if got := questions(); !got[0].Handed {
+		t.Fatal("not marked as handed on")
 	}
 	w.do(Viewer{Name: "ann"}, false, nil, "PATCH", "/api/a/ann/talk/comments/"+strconv.FormatInt(need.ID, 10), map[string]bool{"resolved": true}, nil)
 	if got := questions(); len(got) != 0 {

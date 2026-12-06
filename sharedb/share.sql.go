@@ -102,7 +102,7 @@ func (q *Queries) CreateArtifact(ctx context.Context, arg CreateArtifactParams) 
 
 const createComment = `-- name: CreateComment :one
 INSERT INTO comments (artifact_id, parent_id, author, agent, version, block, block_text, quote, body, asked, research)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research, failed, handed
 `
 
 type CreateCommentParams struct {
@@ -151,6 +151,8 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (C
 		&i.CreatedAt,
 		&i.Answered,
 		&i.Research,
+		&i.Failed,
+		&i.Handed,
 	)
 	return i, err
 }
@@ -351,7 +353,7 @@ func (q *Queries) GetArtifactByID(ctx context.Context, id int64) (Artifact, erro
 }
 
 const getComment = `-- name: GetComment :one
-SELECT id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research FROM comments WHERE id = ? AND artifact_id = ?
+SELECT id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research, failed, handed FROM comments WHERE id = ? AND artifact_id = ?
 `
 
 type GetCommentParams struct {
@@ -379,12 +381,14 @@ func (q *Queries) GetComment(ctx context.Context, arg GetCommentParams) (Comment
 		&i.CreatedAt,
 		&i.Answered,
 		&i.Research,
+		&i.Failed,
+		&i.Handed,
 	)
 	return i, err
 }
 
 const getCommentByID = `-- name: GetCommentByID :one
-SELECT id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research FROM comments WHERE id = ?
+SELECT id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research, failed, handed FROM comments WHERE id = ?
 `
 
 func (q *Queries) GetCommentByID(ctx context.Context, id int64) (Comment, error) {
@@ -407,6 +411,8 @@ func (q *Queries) GetCommentByID(ctx context.Context, id int64) (Comment, error)
 		&i.CreatedAt,
 		&i.Answered,
 		&i.Research,
+		&i.Failed,
+		&i.Handed,
 	)
 	return i, err
 }
@@ -542,7 +548,7 @@ func (q *Queries) ListArtifacts(ctx context.Context, principals []string) ([]Art
 }
 
 const listComments = `-- name: ListComments :many
-SELECT id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research FROM comments WHERE artifact_id = ? ORDER BY id
+SELECT id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research, failed, handed FROM comments WHERE artifact_id = ? ORDER BY id
 `
 
 func (q *Queries) ListComments(ctx context.Context, artifactID int64) ([]Comment, error) {
@@ -571,6 +577,8 @@ func (q *Queries) ListComments(ctx context.Context, artifactID int64) ([]Comment
 			&i.CreatedAt,
 			&i.Answered,
 			&i.Research,
+			&i.Failed,
+			&i.Handed,
 		); err != nil {
 			return nil, err
 		}
@@ -704,7 +712,7 @@ func (q *Queries) ListLooks(ctx context.Context) ([]Look, error) {
 }
 
 const listMentions = `-- name: ListMentions :many
-SELECT c.id, c.artifact_id, c.parent_id, c.author, c.agent, c.version, c.block, c.block_text, c.quote, c.body, c.resolved, c.asked, c.delivered, c.created_at, c.answered, c.research, a.owner, a.slug, a.title, a.conversation_id
+SELECT c.id, c.artifact_id, c.parent_id, c.author, c.agent, c.version, c.block, c.block_text, c.quote, c.body, c.resolved, c.asked, c.delivered, c.created_at, c.answered, c.research, c.failed, c.handed, a.owner, a.slug, a.title, a.conversation_id
 FROM comments c JOIN artifacts a ON a.id = c.artifact_id
 WHERE a.owner = ? AND a.conversation_id != '' AND c.asked AND NOT c.delivered
 ORDER BY c.id
@@ -727,6 +735,8 @@ type ListMentionsRow struct {
 	CreatedAt      time.Time `json:"created_at"`
 	Answered       bool      `json:"answered"`
 	Research       bool      `json:"research"`
+	Failed         string    `json:"failed"`
+	Handed         bool      `json:"handed"`
 	Owner          string    `json:"owner"`
 	Slug           string    `json:"slug"`
 	Title          string    `json:"title"`
@@ -760,6 +770,8 @@ func (q *Queries) ListMentions(ctx context.Context, owner string) ([]ListMention
 			&i.CreatedAt,
 			&i.Answered,
 			&i.Research,
+			&i.Failed,
+			&i.Handed,
 			&i.Owner,
 			&i.Slug,
 			&i.Title,
@@ -990,7 +1002,7 @@ func (q *Queries) ListUnpushedNotices(ctx context.Context, recipient string) ([]
 
 const markConversationAnswered = `-- name: MarkConversationAnswered :exec
 UPDATE comments SET answered = TRUE
-WHERE asked AND delivered AND NOT answered
+WHERE asked AND delivered AND NOT answered AND failed = ''
   AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ? AND a.conversation_id = ?)
 `
 
@@ -1000,9 +1012,67 @@ type MarkConversationAnsweredParams struct {
 }
 
 // The conversation's turn ended: whatever it had been given, it is done with.
+// What an earlier turn failed on was not part of this one.
 func (q *Queries) MarkConversationAnswered(ctx context.Context, arg MarkConversationAnsweredParams) error {
 	_, err := q.db.ExecContext(ctx, markConversationAnswered, arg.Owner, arg.ConversationID)
 	return err
+}
+
+const markConversationFailed = `-- name: MarkConversationFailed :many
+UPDATE comments SET failed = ?1
+WHERE asked AND delivered AND NOT answered AND failed = ''
+  AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ?2
+    AND (a.conversation_id = ?3 OR ?3 = ''))
+RETURNING id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research, failed, handed
+`
+
+type MarkConversationFailedParams struct {
+	Failed         string `json:"failed"`
+	Owner          string `json:"owner"`
+	ConversationID string `json:"conversation_id"`
+}
+
+// The conversation's turn broke off: what it had been given is not dealt with.
+func (q *Queries) MarkConversationFailed(ctx context.Context, arg MarkConversationFailedParams) ([]Comment, error) {
+	rows, err := q.db.QueryContext(ctx, markConversationFailed, arg.Failed, arg.Owner, arg.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Comment{}
+	for rows.Next() {
+		var i Comment
+		if err := rows.Scan(
+			&i.ID,
+			&i.ArtifactID,
+			&i.ParentID,
+			&i.Author,
+			&i.Agent,
+			&i.Version,
+			&i.Block,
+			&i.BlockText,
+			&i.Quote,
+			&i.Body,
+			&i.Resolved,
+			&i.Asked,
+			&i.Delivered,
+			&i.CreatedAt,
+			&i.Answered,
+			&i.Research,
+			&i.Failed,
+			&i.Handed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markDelivered = `-- name: MarkDelivered :exec
@@ -1061,7 +1131,7 @@ func (q *Queries) MarkNoticesSeen(ctx context.Context, arg MarkNoticesSeenParams
 }
 
 const markThreadAnswered = `-- name: MarkThreadAnswered :exec
-UPDATE comments SET answered = TRUE WHERE asked AND (comments.id = ?1 OR parent_id = ?1)
+UPDATE comments SET answered = TRUE, failed = '' WHERE asked AND (comments.id = ?1 OR parent_id = ?1)
 `
 
 func (q *Queries) MarkThreadAnswered(ctx context.Context, thread int64) error {
@@ -1075,6 +1145,15 @@ INSERT INTO migrations (name) VALUES (?)
 
 func (q *Queries) RecordMigration(ctx context.Context, name string) error {
 	_, err := q.db.ExecContext(ctx, recordMigration, name)
+	return err
+}
+
+const retryComment = `-- name: RetryComment :exec
+UPDATE comments SET delivered = FALSE, failed = '' WHERE id = ?
+`
+
+func (q *Queries) RetryComment(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, retryComment, id)
 	return err
 }
 
@@ -1100,6 +1179,15 @@ UPDATE comments SET asked = TRUE WHERE id = ?
 
 func (q *Queries) SetCommentAsked(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, setCommentAsked, id)
+	return err
+}
+
+const setCommentHanded = `-- name: SetCommentHanded :exec
+UPDATE comments SET handed = TRUE WHERE id = ?
+`
+
+func (q *Queries) SetCommentHanded(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, setCommentHanded, id)
 	return err
 }
 

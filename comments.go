@@ -37,7 +37,10 @@ type commentJSON struct {
 	Delivered bool   `json:"delivered"` // and that Shelley has it
 	Answered  bool   `json:"answered"`  // and has replied or finished
 	// Research: the page's Shelley says this needs finding out in the conversation behind the page.
-	Research  bool           `json:"research,omitempty"`
+	Research bool `json:"research,omitempty"`
+	Handed   bool `json:"handed,omitempty"` // and that conversation has been asked
+	// Failed says why the page's Shelley could not answer this.
+	Failed    string         `json:"failed,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`
 	Reactions []reactionJSON `json:"reactions"`
 	Replies   []commentJSON  `json:"replies"`
@@ -46,7 +49,7 @@ type commentJSON struct {
 func commentOf(c sharedb.Comment) commentJSON {
 	return commentJSON{
 		ID: c.ID, ParentID: c.ParentID, Author: c.Author, Agent: c.Agent, Version: c.Version,
-		Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body, Resolved: c.Resolved, Asked: c.Asked, Delivered: c.Delivered, Answered: c.Answered, Research: c.Research,
+		Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body, Resolved: c.Resolved, Asked: c.Asked, Delivered: c.Delivered, Answered: c.Answered, Research: c.Research, Handed: c.Handed, Failed: c.Failed,
 		CreatedAt: c.CreatedAt, Reactions: []reactionJSON{}, Replies: []commentJSON{},
 	}
 }
@@ -363,26 +366,92 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 	}
 }
 
-// handleInboxDone is a Shelley saying that a conversation's turn ended:
-// the comments it was given are dealt with, replied to or not.
+// handleInboxDone is a Shelley saying that a conversation's turn ended. With
+// no error the comments it was given are dealt with, replied to or not; with
+// one they stay open and say why. No conversation_id means all of the
+// caller's: what a Shelley says when it starts and no turn survived.
 func (s *Server) handleInboxDone(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		ConversationID string `json:"conversation_id"`
+		Error          string `json:"error"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return errf(400, "bad_request", "%v", err)
 	}
-	arg := sharedb.MarkConversationAnsweredParams{Owner: viewerOf(r).Name, ConversationID: req.ConversationID}
-	if err := s.store.q.MarkConversationAnswered(r.Context(), arg); err != nil {
-		return err
+	ctx, owner := r.Context(), viewerOf(r).Name
+	if req.Error == "" {
+		if req.ConversationID == "" {
+			return errf(400, "bad_request", "Name the conversation.")
+		}
+		arg := sharedb.MarkConversationAnsweredParams{Owner: owner, ConversationID: req.ConversationID}
+		if err := s.store.q.MarkConversationAnswered(ctx, arg); err != nil {
+			return err
+		}
+		ids, err := s.store.q.ListConversationArtifacts(ctx, sharedb.ListConversationArtifactsParams(arg))
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			s.notify(artifactKey(id))
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
 	}
-	ids, err := s.store.q.ListConversationArtifacts(r.Context(), sharedb.ListConversationArtifactsParams(arg))
+	if len(req.Error) > 200 {
+		req.Error = req.Error[:200] + "…"
+	}
+	failed, err := s.store.q.MarkConversationFailed(ctx, sharedb.MarkConversationFailedParams{Failed: req.Error, Owner: owner, ConversationID: req.ConversationID})
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		s.notify(artifactKey(id))
+	for _, c := range failed {
+		a, err := s.store.q.GetArtifactByID(ctx, c.ArtifactID)
+		if err != nil {
+			return err
+		}
+		// Only the owner can do something about it.
+		if err := s.tell(r, a, "failed", &c.ID, req.Error, owner); err != nil {
+			return err
+		}
+		s.notify(artifactKey(c.ArtifactID))
 	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// handleRetry gives a comment Shelley could not answer to it again.
+func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) error {
+	a, c, _, err := s.comment(r, roleOwner)
+	if err != nil {
+		return err
+	}
+	if viewerOf(r).Agent {
+		return errf(403, "forbidden", "Trying again is the owner's call, not their Shelley's.")
+	}
+	if c.Failed == "" {
+		return errf(409, "not_failed", "Shelley did not fail on this comment.")
+	}
+	if err := s.store.q.RetryComment(r.Context(), c.ID); err != nil {
+		return err
+	}
+	s.notify(artifactKey(a.ID), ownerKey(a.Owner))
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// handleHanded records that a research need was sent to the conversation behind the page.
+func (s *Server) handleHanded(w http.ResponseWriter, r *http.Request) error {
+	a, c, _, err := s.comment(r, roleOwner)
+	if err != nil {
+		return err
+	}
+	if !c.Research {
+		return errf(409, "not_research", "Comment %d is not a research need.", c.ID)
+	}
+	if err := s.store.q.SetCommentHanded(r.Context(), c.ID); err != nil {
+		return err
+	}
+	s.notify(artifactKey(a.ID))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

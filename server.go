@@ -189,6 +189,8 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("DELETE /api/a/{owner}/{slug}/comments/{id}", s.handleDeleteComment)
 	api("POST /api/a/{owner}/{slug}/comments/{id}/reactions", s.handleReact)
 	api("POST /api/a/{owner}/{slug}/comments/{id}/ask", s.handleAsk)
+	api("POST /api/a/{owner}/{slug}/comments/{id}/retry", s.handleRetry)
+	api("POST /api/a/{owner}/{slug}/comments/{id}/handed", s.handleHanded)
 	api("GET /api/a/{owner}/{slug}/records", s.handleRecords)
 	api("POST /api/a/{owner}/{slug}/records", s.handleCreateRecord)
 	api("PATCH /api/a/{owner}/{slug}/records/{id}", s.handleUpdateRecord)
@@ -343,6 +345,7 @@ type questionJSON struct {
 	ID       int64  `json:"id"`
 	Body     string `json:"body"`
 	Research bool   `json:"research,omitempty"`
+	Handed   bool   `json:"handed,omitempty"`
 }
 
 func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (artifactJSON, error) {
@@ -392,7 +395,7 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 		}
 		out.Comments++
 		if role >= roleEdit && c.Agent && c.Author == a.Owner && (c.Research || !answered[c.ID]) {
-			out.Questions = append(out.Questions, questionJSON{ID: c.ID, Body: c.Body, Research: c.Research})
+			out.Questions = append(out.Questions, questionJSON{ID: c.ID, Body: c.Body, Research: c.Research, Handed: c.Handed})
 		}
 	}
 	if out.Records, err = s.store.q.CountRecords(ctx, a.ID); err != nil {
