@@ -62,8 +62,8 @@ DELETE FROM grants WHERE artifact_id = ? AND principal = ?;
 SELECT * FROM grants WHERE artifact_id = ? ORDER BY principal;
 
 -- name: CreateComment :one
-INSERT INTO comments (artifact_id, parent_id, author, agent, version, block, block_text, quote, body, asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO comments (artifact_id, parent_id, author, agent, version, block, block_text, quote, body, asked, research)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: GetComment :one
 SELECT * FROM comments WHERE id = ? AND artifact_id = ?;

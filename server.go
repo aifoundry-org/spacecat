@@ -326,14 +326,23 @@ type artifactJSON struct {
 	Status      json.RawMessage `json:"status,omitempty"`
 	Listening   bool            `json:"listening"`
 	// Conversation is the Shelley conversation that published the page; only its owner sees it.
-	Conversation string          `json:"conversation_id,omitempty"`
-	Draft        *draftJSON      `json:"draft,omitempty"` // for those who may edit
-	Comments     int             `json:"open_comments"`
-	URL          string          `json:"url"`
-	UpdatedAt    time.Time       `json:"updated_at"`
-	Grants       []sharedb.Grant `json:"grants,omitempty"`
+	Conversation string     `json:"conversation_id,omitempty"`
+	Draft        *draftJSON `json:"draft,omitempty"` // for those who may edit
+	Comments     int        `json:"open_comments"`
+	// Questions are the open threads the page's Shelley started that no
+	// person has answered, and what it says needs research; for those who may edit.
+	Questions []questionJSON  `json:"questions,omitempty"`
+	URL       string          `json:"url"`
+	UpdatedAt time.Time       `json:"updated_at"`
+	Grants    []sharedb.Grant `json:"grants,omitempty"`
 	// Warnings is advice on what was just published.
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+type questionJSON struct {
+	ID       int64  `json:"id"`
+	Body     string `json:"body"`
+	Research bool   `json:"research,omitempty"`
 }
 
 func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (artifactJSON, error) {
@@ -370,9 +379,20 @@ func (s *Server) describe(ctx context.Context, a sharedb.Artifact, role int) (ar
 	if err != nil {
 		return out, err
 	}
+	out.Comments, out.Questions = 0, nil
+	answered := map[int64]bool{}
 	for _, c := range comments {
-		if c.ParentID == nil && !c.Resolved {
-			out.Comments++
+		if c.ParentID != nil && !c.Agent {
+			answered[*c.ParentID] = true
+		}
+	}
+	for _, c := range comments {
+		if c.ParentID != nil || c.Resolved {
+			continue
+		}
+		out.Comments++
+		if role >= roleEdit && c.Agent && c.Author == a.Owner && (c.Research || !answered[c.ID]) {
+			out.Questions = append(out.Questions, questionJSON{ID: c.ID, Body: c.Body, Research: c.Research})
 		}
 	}
 	if out.Records, err = s.store.q.CountRecords(ctx, a.ID); err != nil {
@@ -486,6 +506,9 @@ type publishRequest struct {
 	Replace bool `json:"replace"`
 	// Draft proposes the files as the page's draft, for a person to publish.
 	Draft bool `json:"draft"`
+	// Base is the site the files were cut from: links starting with / that
+	// no published file answers are pointed there.
+	Base string `json:"base"`
 }
 
 const maxPublish = 64 << 20
@@ -528,6 +551,11 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 	for p := range req.Files {
 		if !fs.ValidPath(p) || p == "." {
 			return errf(400, "bad_request", "Bad file path %q: use relative paths inside the page's folder.", p)
+		}
+	}
+	if req.Base != "" {
+		if err := rebase(req.Files, req.Base); err != nil {
+			return errf(400, "bad_request", "%v", err)
 		}
 	}
 	given := req.Description

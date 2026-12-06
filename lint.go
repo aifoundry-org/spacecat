@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/url"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -57,7 +58,7 @@ func lint(files map[string][]byte, description string) []string {
 				missing[ref+" is plain http, which browsers block on this page: use https or publish the file beside the page"] = true
 			case u.Scheme != "":
 			case strings.HasPrefix(u.Path, "/"):
-				missing[ref+" starts with /, which points outside the page: use a relative path"] = true
+				missing[ref+" starts with /, which points outside the page: use a relative path, or if the page was cut from a site publish with -base https://THE-SITE to point such links there"] = true
 			case u.Path != "":
 				if _, ok := files[path.Join(path.Dir(p), u.Path)]; !ok {
 					missing[ref+" is not among the published files: publish the folder that holds it"] = true
@@ -90,4 +91,41 @@ func lint(files map[string][]byte, description string) []string {
 		out = append(out, "A thick coloured border on one side of a box is decoration that says nothing. Use a thin border on all sides, or a label.")
 	}
 	return out
+}
+
+// rebase points the links that start with / at the site the files were cut
+// from, where they still lead somewhere. A link one of the files answers is
+// made relative, so it leads to that file.
+func rebase(files map[string][]byte, base string) error {
+	site, err := url.Parse(base)
+	if err != nil || site.Scheme != "https" || site.Host == "" {
+		return fmt.Errorf("-base must be an https address, such as https://example.com")
+	}
+	for p, data := range files {
+		if ext := path.Ext(p); ext != ".html" && ext != ".htm" {
+			continue
+		}
+		files[p] = lintRef.ReplaceAllFunc(data, func(tag []byte) []byte {
+			m := lintRef.FindSubmatchIndex(tag)
+			ref := string(tag[m[2]:m[3]])
+			if !strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, "//") {
+				return tag
+			}
+			u, err := url.Parse(ref)
+			if err != nil {
+				return tag
+			}
+			to := site.ResolveReference(u).String()
+			if _, ok := files[strings.TrimPrefix(u.Path, "/")]; ok {
+				rel, err := filepath.Rel("/"+path.Dir(p), u.Path)
+				if err != nil {
+					return tag
+				}
+				u.Path = filepath.ToSlash(rel)
+				to = u.String()
+			}
+			return slices.Concat(tag[:m[2]], []byte(to), tag[m[3]:])
+		})
+	}
+	return nil
 }

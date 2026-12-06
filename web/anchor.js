@@ -46,10 +46,14 @@
     .share-flash{animation:share-flash 1.6s ease-out}
     @keyframes share-flash{0%{outline:3px solid #5b5bd6;outline-offset:4px}100%{outline:3px solid transparent;outline-offset:4px}}
     .share-marker,.share-pill{position:absolute;z-index:2147483000;font:600 12px/1 system-ui,sans-serif;
-      background:#fff;color:#1d1d1f;border:1px solid #dcd9d2;border-radius:999px;padding:5px 9px;cursor:pointer;
-      box-shadow:0 2px 8px rgba(0,0,0,.12);user-select:none;white-space:nowrap}
-    .share-marker:hover,.share-pill:hover{border-color:#5b5bd6;color:#5b5bd6}
+      border-radius:999px;cursor:pointer;user-select:none;white-space:nowrap}
+    .share-marker{display:flex;align-items:center;gap:5px;background:#fff;color:#55534e;border:1px solid #dcd9d2;padding:5px 9px;
+      transition:border-color .12s,color .12s,opacity .12s}
+    .share-marker svg,.share-pill svg{width:14px;height:14px;flex:none}
+    .share-marker:hover{border-color:#5b5bd6;color:#5b5bd6;opacity:1}
     .share-marker.done{opacity:.55}
+    .share-marker.add{opacity:.6;border-style:dashed}
+    .share-pill{display:flex;align-items:center;gap:5px;padding:6px 10px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
     .share-pill{background:#1d1d1f;color:#fff;border-color:#1d1d1f}
     .share-pill:hover{color:#fff;background:#5b5bd6}`;
   document.head.appendChild(style);
@@ -72,8 +76,26 @@
     return r;
   }
 
+  const BUBBLE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.5 3h11v8H7l-3 2.5V11H2.5z"/></svg>';
+  // Markers stand in the margin beside the column their block sits in, so
+  // those of a heading and of the paragraph under it line up.
+  function marker(el, label, cls) {
+    const rect = el.getBoundingClientRect();
+    const column = el.parentElement === document.body ? rect : el.parentElement.getBoundingClientRect();
+    const m = document.createElement("div");
+    m.className = "share-marker " + cls;
+    m.innerHTML = BUBBLE;
+    m.append(label);
+    m.style.top = rect.top + scrollY + "px";
+    m.style.left = Math.min(Math.max(column.right, rect.right) + scrollX + 12, document.documentElement.clientWidth + scrollX - 52) + "px";
+    layer.appendChild(m);
+    return m;
+  }
+  const marked = new Set();
+
   function draw() {
     layer.querySelectorAll(".share-marker").forEach((m) => m.remove());
+    marked.clear(); offered = null;
     document.documentElement.classList.toggle("share-pin", state.pin);
     const open = [], done = [], perBlock = new Map();
     for (const t of state.threads) {
@@ -89,16 +111,30 @@
     }
     if (!state.markers) return;
     for (const [el, threads] of perBlock) {
-      const rect = el.getBoundingClientRect();
-      const m = document.createElement("div");
-      m.className = "share-marker";
-      m.textContent = "💬 " + threads.reduce((n, t) => n + t.count, 0);
-      m.style.top = rect.top + scrollY + "px";
-      m.style.left = Math.min(rect.right + scrollX + 8, document.documentElement.clientWidth + scrollX - 64) + "px";
+      marked.add(el);
+      const m = marker(el, String(threads.reduce((n, t) => n + t.count, 0)), "");
+      m.title = "Open the comments on this";
       m.onclick = (e) => { e.stopPropagation(); send({ type: "open-thread", id: threads[0].id }); };
-      layer.appendChild(m);
     }
   }
+
+  // Pointing at a block with no comments offers to start one, in the same margin.
+  let offered = null;
+  document.addEventListener("mouseover", (e) => {
+    if (e.target.closest("[data-share-chrome]")) return;
+    const el = blockOf(e.target);
+    if (!el || el === offered) return; // the way to the margin crosses empty space
+    layer.querySelectorAll(".share-marker.add").forEach((m) => m.remove());
+    offered = el;
+    if (marked.has(el) || !state.markers) return;
+    const m = marker(el, "+", "add");
+    m.title = "Comment on this";
+    m.onclick = (ev) => { ev.stopPropagation(); pin(el, "", el.getBoundingClientRect()); };
+  });
+  document.documentElement.addEventListener("mouseleave", () => {
+    layer.querySelectorAll(".share-marker.add").forEach((m) => m.remove());
+    offered = null;
+  });
 
   function pin(el, quote, rect) {
     send({
@@ -118,7 +154,7 @@
     const rect = sel.getRangeAt(0).getBoundingClientRect();
     pill = document.createElement("div");
     pill.className = "share-pill";
-    pill.textContent = "💬 Comment";
+    pill.innerHTML = BUBBLE + "Comment";
     pill.style.top = rect.bottom + scrollY + 6 + "px";
     pill.style.left = rect.left + scrollX + "px";
     pill.onmousedown = (e) => e.preventDefault();

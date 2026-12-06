@@ -596,3 +596,52 @@ func TestAgentQuestion(t *testing.T) {
 		t.Fatalf("asked: viewer %v, owner %v", viewer.Asked, owner.Asked)
 	}
 }
+
+func TestQuestionsWaiting(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "talk", Title: "Talk", ConversationID: "c1", Files: onePage("<p>x</p>")})
+	var q, need commentJSON
+	w.call("ann", "POST", "/api/a/ann/talk/comments", map[string]any{"body": "Who is this for?"}, &q)
+	w.call("ann", "POST", "/api/a/ann/talk/comments", map[string]any{"body": "Size of the industrial market", "research": true}, &need)
+	if !need.Research {
+		t.Fatal("research flag lost")
+	}
+	questions := func() []questionJSON {
+		var a artifactJSON
+		w.do(Viewer{Name: "ann"}, false, nil, "GET", "/api/a/ann/talk", nil, &a)
+		return a.Questions
+	}
+	if got := questions(); len(got) != 2 || got[1].ID != need.ID || !got[1].Research {
+		t.Fatalf("questions: %+v", got)
+	}
+	// An answer from a person settles a question; research stays until resolved.
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "the team", "parent_id": q.ID}, nil)
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "on it", "parent_id": need.ID}, nil)
+	if got := questions(); len(got) != 1 || got[0].ID != need.ID {
+		t.Fatalf("after answers: %+v", got)
+	}
+	w.do(Viewer{Name: "ann"}, false, nil, "PATCH", "/api/a/ann/talk/comments/"+strconv.FormatInt(need.ID, 10), map[string]bool{"resolved": true}, nil)
+	if got := questions(); len(got) != 0 {
+		t.Fatalf("after resolve: %+v", got)
+	}
+	if res := w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/talk/comments", map[string]any{"body": "x", "research": true}, nil); res.StatusCode != 400 {
+		t.Fatal("a person marked a comment as research")
+	}
+}
+
+func TestRebase(t *testing.T) {
+	files := map[string][]byte{
+		"index.html": []byte(`<a href="/kb/x.html#s">x</a><img src="/img/a.png"><a href="/data.csv">d</a><a href="rel.html">r</a><a href="//cdn.test/a">c</a>`),
+		"data.csv":   {1},
+	}
+	if err := rebase(files, "https://site.test/"); err != nil {
+		t.Fatal(err)
+	}
+	want := `<a href="https://site.test/kb/x.html#s">x</a><img src="https://site.test/img/a.png"><a href="data.csv">d</a><a href="rel.html">r</a><a href="//cdn.test/a">c</a>`
+	if got := string(files["index.html"]); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if rebase(files, "site.test") == nil {
+		t.Error("a base with no scheme was taken")
+	}
+}

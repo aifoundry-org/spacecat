@@ -23,19 +23,21 @@ type reactionJSON struct {
 }
 
 type commentJSON struct {
-	ID        int64          `json:"id"`
-	ParentID  *int64         `json:"parent_id,omitempty"`
-	Author    string         `json:"author"`
-	Agent     bool           `json:"agent"`
-	Version   int64          `json:"version"`
-	Block     string         `json:"block,omitempty"`
-	BlockText string         `json:"block_text,omitempty"`
-	Quote     string         `json:"quote,omitempty"`
-	Body      string         `json:"body"`
-	Resolved  bool           `json:"resolved"`
-	Asked     bool           `json:"asked"`     // meant for the page's Shelley
-	Delivered bool           `json:"delivered"` // and that Shelley has it
-	Answered  bool           `json:"answered"`  // and has replied or finished
+	ID        int64  `json:"id"`
+	ParentID  *int64 `json:"parent_id,omitempty"`
+	Author    string `json:"author"`
+	Agent     bool   `json:"agent"`
+	Version   int64  `json:"version"`
+	Block     string `json:"block,omitempty"`
+	BlockText string `json:"block_text,omitempty"`
+	Quote     string `json:"quote,omitempty"`
+	Body      string `json:"body"`
+	Resolved  bool   `json:"resolved"`
+	Asked     bool   `json:"asked"`     // meant for the page's Shelley
+	Delivered bool   `json:"delivered"` // and that Shelley has it
+	Answered  bool   `json:"answered"`  // and has replied or finished
+	// Research: the page's Shelley says this needs finding out in the conversation behind the page.
+	Research  bool           `json:"research,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`
 	Reactions []reactionJSON `json:"reactions"`
 	Replies   []commentJSON  `json:"replies"`
@@ -44,7 +46,7 @@ type commentJSON struct {
 func commentOf(c sharedb.Comment) commentJSON {
 	return commentJSON{
 		ID: c.ID, ParentID: c.ParentID, Author: c.Author, Agent: c.Agent, Version: c.Version,
-		Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body, Resolved: c.Resolved, Asked: c.Asked, Delivered: c.Delivered, Answered: c.Answered,
+		Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body, Resolved: c.Resolved, Asked: c.Asked, Delivered: c.Delivered, Answered: c.Answered, Research: c.Research,
 		CreatedAt: c.CreatedAt, Reactions: []reactionJSON{}, Replies: []commentJSON{},
 	}
 }
@@ -106,6 +108,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 		BlockText string `json:"block_text"`
 		Quote     string `json:"quote"`
 		Body      string `json:"body"`
+		Research  bool   `json:"research"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		return errf(400, "bad_request", "%v", err)
@@ -120,6 +123,9 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 	// its own comments never come back to it.
 	ours := v.Agent && v.Name == a.Owner
 	asked := strings.Contains(req.Body, "@shelley") && role >= roleEdit && !ours
+	if req.Research && (!ours || req.ParentID != nil) {
+		return errf(400, "bad_request", "Only the page's own Shelley marks a comment as needing research, and only a comment that opens a thread.")
+	}
 	if req.ParentID != nil {
 		parent, err := s.store.q.GetComment(ctx, sharedb.GetCommentParams{ID: *req.ParentID, ArtifactID: a.ID})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -148,7 +154,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) err
 	c, err := s.store.q.CreateComment(ctx, sharedb.CreateCommentParams{
 		ArtifactID: a.ID, ParentID: req.ParentID, Author: v.Name, Agent: v.Agent, Version: latest.Number,
 		Block: req.Block, BlockText: req.BlockText, Quote: req.Quote, Body: req.Body,
-		Asked: asked,
+		Asked: asked, Research: req.Research,
 	})
 	if err != nil {
 		return err

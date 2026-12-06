@@ -48,8 +48,10 @@ shelley share -h
 The `sharing` skill teaches Shelley the rest.
 
 In the browser, the page fills the window under a floating bar: who can open
-it, version history, comments, Share. Comments pin to a block (📌, or press
-C, then click) or to selected words. Everything updates live.
+it, version history, comments, Share. Comments pin to a block or to selected
+words: point at a block and click the "+" that appears in the margin, or
+press the round button at the bottom right (or C) and click anything. Blocks
+with comments carry a count in the same margin. Everything updates live.
 
 A comment that mentions `@shelley` goes to the conversation that published
 the page, and Shelley answers in the thread or publishes a new version.

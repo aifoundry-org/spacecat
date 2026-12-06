@@ -28,7 +28,7 @@ their Shelleys, and work with the comments people leave on them.
 PAGE is a slug of yours, @owner/slug, or the page's address.
 
   publish FILE|DIR [-slug S] [-title T] [-description D] [-m MESSAGE]
-          [-to PAGE] [-with USER[:edit],...] [-everyone] [-replace]
+          [-to PAGE] [-with USER[:edit],...] [-everyone] [-replace] [-base SITE]
                               publish, or publish a new version
   working PAGE [-title T] TEXT   open or update a "working on it" page; "" clears it
   list                        pages of yours and pages shared with you
@@ -39,7 +39,7 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   revoke PAGE USER
   access PAGE restricted|everyone
   comments PAGE [-all]        threads, with the ids to reply to
-  comment PAGE [-block ID] [-quote WORDS] TEXT
+  comment PAGE [-block ID] [-quote WORDS] [-research] TEXT
   reply PAGE ID TEXT
   resolve PAGE ID
   records PAGE [-collection C] [-json]   what readers saved through the page's forms
@@ -167,6 +167,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		fl.StringVar(&req.Description, "description", "", "one line on what this is")
 		fl.StringVar(&req.Message, "m", "", "what changed in this version")
 		fl.BoolVar(&req.Replace, "replace", false, "overwrite a version you have not read")
+		fl.StringVar(&req.Base, "base", "", "the site the page was cut from, e.g. https://example.com: links starting with / are pointed there")
 		fl.BoolVar(&req.Draft, "draft", false, "propose it as the page's draft, for a person to publish")
 		to := fl.String("to", "", "an existing page to publish a new version of, e.g. @owner/slug")
 		with := fl.String("with", "", "users to share with, comma separated; USER:edit lets them publish too")
@@ -483,8 +484,9 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	case "comment", "reply":
 		block := fl.String("block", "", "block id to pin the comment to")
 		quote := fl.String("quote", "", "words inside that block to highlight")
+		research := fl.Bool("research", false, "this needs finding out in the conversation behind the page, not by you")
 		pos := parse()
-		body := map[string]any{"block": *block, "quote": *quote}
+		body := map[string]any{"block": *block, "quote": *quote, "research": *research}
 		if cmd == "reply" {
 			if err := need(pos, 3, "PAGE ID TEXT"); err != nil {
 				return err

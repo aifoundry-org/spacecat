@@ -262,8 +262,6 @@ function renderBar() {
     h("span", { class: "spacer" }),
     a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, S.viewing === "draft" ? "draft" : "v" + (S.viewing || a.version)),
     a.records > 0 && h("button", { class: "chip", title: "What readers saved through this page", onclick: recordsDialog }, "📥 ", a.records, h("span", { class: "wide" }, a.records === 1 ? " answer" : " answers")),
-    a.version > 0 && h("button", { class: "icon" + (S.pin ? " on" : ""), title: "Pin a comment (C)", "aria-label": "Pin a comment", "aria-pressed": String(S.pin),
-      onclick: () => setPin(!S.pin) }, "📌"),
     h("button", { class: "icon", title: "Comments", "aria-label": `Comments, ${n} open`, onclick: () => { S.rail = !S.rail; render(); } },
       "💬", n > 0 && h("span", { class: "badge" }, n)),
     h("button", { class: "icon", title: "More", "aria-label": "More", onclick: moreMenu }, "⋯"),
@@ -426,7 +424,25 @@ function renderOverlay() {
       h("ul", null, st.done.map((d) => h("li", null, "✓ " + d))),
       h("p", { class: "sub" }, `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} · this page fills in by itself`))));
   }
+  // The round button turns on choosing a spot to comment on; beside it, what waits for the reader.
+  if (a.version > 0 || a.draft) {
+    const n = openCount(), qs = a.questions || [];
+    const research = qs.filter((q) => q.research).length, plain = qs.length - research;
+    const waiting = [plain && `${plain} ${plain === 1 ? "question" : "questions"} for you`, research && `${research} to research`].filter(Boolean).join(" · ");
+    kids.push(h("div", { class: "fab-row" },
+      !S.rail && qs.length > 0 && h("button", { class: "fab-pill ask", onclick: () => { S.rail = true; S.focus = qs[0].id; render(); } }, "🐚 Shelley has ", waiting, " ›"),
+      !S.rail && S.pin && n > 0 && h("button", { class: "fab-pill", onclick: () => { S.rail = true; render(); } }, `${n} ${n === 1 ? "comment" : "comments"} ›`),
+      h("button", { class: "fab" + (S.pin ? " on" : ""), title: S.pin ? "Stop choosing (Esc)" : "Comment on anything: click it, or select words (C)",
+        "aria-label": "Comment on anything", "aria-pressed": String(S.pin), onclick: () => setPin(!S.pin) },
+      bubbleIcon(), n > 0 && h("span", { class: "badge" }, n))));
+  }
   put(overlayEl, kids);
+}
+
+function bubbleIcon() {
+  const el = h("span", { class: "bubble", "aria-hidden": "true" });
+  el.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5z"/><path d="M8.5 10h7M8.5 13.5h4.5"/></svg>';
+  return el;
 }
 
 // --- comments ---
@@ -542,6 +558,8 @@ function threadEl(t) {
     t.block && h("button", { class: "where", title: "Show on the page",
       onclick: () => frame.contentWindow.postMessage({ shelleyShare: true, type: "scroll-to", block: t.block }, "*") },
     h("span", { class: "blk" }, "ON"), h("q", null, t.quote || t.block_text || t.block), "↗"),
+    t.research && h("div", { class: "research", title: "Shelley keeps this page from a conversation it only reads. Finding this out is work for that conversation." },
+      h("b", null, "Needs research"), " · ask for it in the conversation behind this page, then update the page"),
     commentEl(t, t),
     t.replies.length > 0 && h("div", { class: "replies" }, t.replies.map((r) => commentEl(r, t))),
     asked.length > 0 && h("div", { class: "shelley-working", role: "status" }, "🐚 ",
@@ -563,7 +581,7 @@ function renderRail() {
       h("button", { class: "icon", title: "Close", "aria-label": "Close comments", onclick: () => { S.rail = false; render(); } }, "✕")),
     h("div", { class: "threads" },
       S.threads.length === 0 && h("div", { class: "empty" }, h("p", null, h("b", null, "Three ways to comment")),
-        "Pin a spot (📌 or press C), select words to quote them, or write about the whole page below."),
+        "Comment on a spot (the round button, or press C), select words to quote them, or write about the whole page below."),
       S.threads.length > 0 && open.length === 0 && h("div", { class: "empty" }, "✔ Nothing open — every thread here is resolved."),
       open.map(threadEl),
       done.length > 0 && h("button", { class: "divider", onclick: () => { S.showResolved = !S.showResolved; renderRail(); } },
