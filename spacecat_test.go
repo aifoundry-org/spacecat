@@ -318,6 +318,21 @@ func TestLint(t *testing.T) {
 	if got := lint(map[string][]byte{"index.html": []byte(good + `<form><input name="a"></form><form data-share-form="x"></form>`), "img/a.png": {1}}, "d"); len(got) != 1 || !strings.Contains(got[0], "data-share-form") {
 		t.Errorf("form lint = %q", got)
 	}
+	// A page that says it is research is held to the parts research needs.
+	research := good + `<meta name="share-kind" content="research"><section data-part="question"></section><section data-part="unknowns"></section>`
+	got = strings.Join(lint(map[string][]byte{"index.html": []byte(research), "img/a.png": {1}}, "d"), "\n")
+	if !strings.Contains(got, "disagreements") || !strings.Contains(got, "stress-test") || strings.Contains(got, "unknowns,") || !strings.Contains(got, "spacecat guide research") {
+		t.Errorf("research lint = %q", got)
+	}
+	research += `<section data-part="disagreements"></section><section data-part="stress-test"></section>`
+	if got := lint(map[string][]byte{"index.html": []byte(research), "img/a.png": {1}}, "d"); len(got) != 0 {
+		t.Errorf("complete research page: %q", got)
+	}
+	// What is argued from a report says which report.
+	proposal := good + `<meta name="share-kind" content="proposal">`
+	if got := lint(map[string][]byte{"index.html": []byte(proposal), "img/a.png": {1}}, "d"); len(got) != 1 || !strings.Contains(got[0], "source-report") {
+		t.Errorf("proposal lint = %q", got)
+	}
 	prose := lint(map[string][]byte{"index.html": []byte("<p>" + strings.Repeat("word ", 500) + "</p>")}, "d")
 	if !strings.Contains(strings.Join(prose, "\n"), "500 words") {
 		t.Errorf("prose only: %q", prose)

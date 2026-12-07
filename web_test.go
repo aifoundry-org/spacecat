@@ -453,6 +453,33 @@ func TestViewerAsksShelley(t *testing.T) {
 	b.until(`!document.querySelector(".shelley-working") && !document.querySelector(".shelley-failed")`)
 }
 
+// A reader who has made up their mind asks, from the report, for a page that argues it.
+func TestViewerAsksForAProposal(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "market", Title: "The market", ConversationID: "c1", Files: onePage(block("Three options."))})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/market")
+	b.framed()
+	b.click(`button[aria-label="Argue a case from this report"]`)
+	b.click(`input[name="kind"][value="proposal"]`)
+	b.typeIn(`textarea[aria-label="The case to make"]`, "Option two: start with factories")
+	b.typeIn(`input[aria-label="Who it is for"]`, "the board")
+	b.clickText("button", "Ask Shelley")
+	b.sees("Reaching Shelley")
+	var inbox []client.Mention
+	w.call("ann", "GET", "/api/inbox", nil, &inbox)
+	want := "@shelley Make a proposal from this report, as a separate page.\nThe case to make: Option two: start with factories\nFor: the board"
+	if len(inbox) != 1 || inbox[0].Body != want {
+		t.Fatalf("inbox: %+v", inbox)
+	}
+	// Someone who may only read cannot set the owner's Shelley to work.
+	w.call("ann", "PUT", "/api/a/ann/market/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+	bob := openTab(t, w, "bob")
+	bob.open("/@ann/market")
+	bob.framed()
+	bob.until(`!document.querySelector('button[aria-label="Argue a case from this report"]')`)
+}
+
 // What the page's Shelley asked its owner is pointed at until answered.
 func TestViewerShowsWaitingQuestions(t *testing.T) {
 	w := newWorld(t)

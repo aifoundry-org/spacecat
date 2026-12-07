@@ -270,6 +270,8 @@ function renderBar() {
       ...(a.access === "everyone" ? ["🌐", "Everyone here"] : a.shared ? ["👥", "Shared"] : ["🔒", "Private"])
         .map((t, i) => i ? h("span", { class: "wide" }, t) : t)),
     a.status && a.version > 0 && h("span", { class: "chip working wide", title: a.status.text }, h("span", { class: "dot" }), "Shelley is editing"),
+    a.listening && canEdit() && a.version > 0 && h("button", { class: "chip", title: "Made up your mind? Ask Shelley for a briefing or a proposal that argues it, as a separate page.",
+      "aria-label": "Argue a case from this report", onclick: argueDialog }, "📣", h("span", { class: "wide" }, " Argue a case")),
     a.listening && h("span", { class: "chip wide", title: "Mention @shelley in a comment and the conversation that made this page will get it." }, "🐚 @shelley listens"),
     h("span", { class: "spacer" }),
     a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, S.viewing === "draft" ? "draft" : "v" + (S.viewing || a.version)),
@@ -303,6 +305,27 @@ function moreMenu(e) {
     item("Open without the viewer", () => window.open(frame.src, "_blank", "noopener")),
     S.art.role === "owner" && item("Delete this page…", confirmDelete),
   ), e.currentTarget);
+}
+
+// A report lays out the options; this asks its Shelley for a page that argues one.
+function argueDialog(e) {
+  const kind = (value, label, note, checked) => h("label", { class: "kind" },
+    h("input", { type: "radio", name: "kind", value, checked }), h("span", null, h("b", null, label), " ", note));
+  const what = h("textarea", { class: "input", rows: 3, "aria-label": "The case to make", placeholder: "The option or argument you chose, in your words" });
+  const who = h("input", { class: "input", "aria-label": "Who it is for", placeholder: "Who it is for" });
+  const send = () => {
+    if (!what.value.trim()) return what.focus();
+    const chosen = pop.querySelector("input[name=kind]:checked").value;
+    const body = `@shelley Make a ${chosen} from this report, as a separate page.\nThe case to make: ${what.value.trim()}` + (who.value.trim() ? `\nFor: ${who.value.trim()}` : "");
+    post({ body }).then(() => { closePop(); S.rail = true; render(); });
+  };
+  openPop(h("div", { class: "pop" }, h("h2", null, "Argue a case from this report"),
+    h("p", { class: "sub" }, "This report stays as it is. Shelley writes a separate, private page that makes your case from what the report holds."),
+    kind("briefing", "Briefing", "informs an audience so they can decide", true),
+    kind("proposal", "Proposal", "asks for a decision"),
+    what, who,
+    h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: send }, "Ask Shelley"))), e.currentTarget);
+  what.focus();
 }
 
 // --- records ---

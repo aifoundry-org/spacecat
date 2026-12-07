@@ -6,7 +6,9 @@ five seconds whether to read it. Build for that person.
 ## The steps
 
 1. **Decide the kind of page.** A document to read, a data explorer, a
-   diagram to click through, a deck to present, a tool to use.
+   diagram to click through, a deck to present, a tool to use. If it
+   reports research, an investigation or an exploration, it is a research
+   report: read `spacecat guide research` before anything else.
 2. **Outline it, then choose a form for each part.** For every section ask:
    can this be seen instead of read? Numbers become tiles and charts, steps
    become a timeline, structure becomes a diagram, options become a table.
@@ -44,6 +46,7 @@ Read the ones your page needs, before you write it.
 | Run `spacecat guide …` | When the page has |
 |---|---|
 | `design` | always: layout, type, colour, writing |
+| `research` | what research or an investigation found: how not to turn it into a pitch, and how to argue a case from it when asked |
 | `charts` | numbers |
 | `interactive` | things to click: explorers, diagrams, tools, anything that fills the window |
 | `forms` | answers to collect: an RSVP, a poll, a sign-up sheet, a shared checklist |

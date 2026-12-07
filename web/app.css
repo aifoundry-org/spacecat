@@ -191,3 +191,6 @@ a.btn{text-decoration:none;color:inherit}
 .shelley-failed .link{white-space:nowrap}
 .shelley-silent{margin-top:8px;color:var(--muted);font-size:12px}
 .bar::after{content:"";position:absolute;left:26px;right:26px;bottom:-1px;height:2px;border-radius:2px;background:var(--rainbow);opacity:.9}
+.pop .kind{display:flex;gap:8px;align-items:baseline;margin:6px 0;font-size:13px}
+.pop textarea.input,.pop .kind~input.input{width:100%;margin-top:8px}
+.pop .row.end{justify-content:flex-end;margin-top:10px}

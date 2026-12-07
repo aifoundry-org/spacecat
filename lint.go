@@ -26,6 +26,8 @@ var (
 // lint looks over what was just published for the mistakes that most often
 // make a page break or read badly. It returns advice, never a refusal: the
 // publisher is usually a model, which acts on the text.
+var lintKind = regexp.MustCompile(`(?i)<meta[^>]+name=["']?share-kind["']?[^>]+content=["']?(research|briefing|proposal)`)
+
 var lintForm = regexp.MustCompile(`(?i)<form\b[^>]*>`)
 
 func lint(files map[string][]byte, description string) []string {
@@ -85,6 +87,16 @@ func lint(files map[string][]byte, description string) []string {
 		if !strings.Contains(m, "data-share-form") {
 			out = append(out, "A <form> that saves nothing: a page cannot post anywhere. Give it data-share-form=\"NAME\" to keep the answers: run `spacecat guide forms`.")
 			break
+		}
+	}
+	if m := lintKind.FindStringSubmatch(page); m != nil {
+		need := []string{"source-report"}
+		if m[1] == "research" {
+			need = []string{"question", "disagreements", "unknowns", "stress-test"}
+		}
+		need = slices.DeleteFunc(need, func(part string) bool { return strings.Contains(page, `data-part="`+part+`"`) })
+		if len(need) > 0 {
+			out = append(out, fmt.Sprintf("A %s page with no part named %s (data-part). Run `spacecat guide research` for what each holds.", m[1], strings.Join(need, ", ")))
 		}
 	}
 	if lintStripe.MatchString(page) {
