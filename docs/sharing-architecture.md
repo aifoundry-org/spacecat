@@ -364,3 +364,13 @@ The agent door is the same in both.
   neither.
 - **Not built:** merging concurrent edits, a diff view, editing in the
   browser, presence, export, and notifications outside the page.
+
+## The API as a contract
+
+`share/API.md` lists every route, the objects, the error codes and the rules
+for changing them. The API has a version number (`Share-Api`, now 1) that
+goes up only for changes an existing client would trip on; the service keeps
+answering the previous number for a release, so it and the Shelleys can be
+upgraded in either order. The share service imports nothing from the rest of
+Shelley, and Shelley uses eight names from it; that file is the boundary
+along which the service can move to a repository of its own.

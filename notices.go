@@ -18,7 +18,7 @@ import (
 // Notice is one such event.
 type Notice struct {
 	ID        int64     `json:"id"`
-	Kind      string    `json:"kind"` // comment | reply | mention | shared | record
+	Kind      string    `json:"kind"` // comment | reply | mention | failed | shared | record
 	Actor     string    `json:"actor"`
 	Agent     bool      `json:"agent"`
 	Owner     string    `json:"owner"`

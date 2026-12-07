@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 )
 
 // DefaultSocket is where the service listens for the Shelleys of the host.
@@ -65,6 +66,7 @@ func (c *Client) Raw(ctx context.Context, method, path string, in any) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set(APIHeader, strconv.Itoa(APIVersion))
 	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("the share service is not reachable at %s: %w", SocketPath(), err)

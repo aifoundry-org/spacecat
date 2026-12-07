@@ -154,7 +154,12 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	mux := http.NewServeMux()
 	api := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if err := fn(w, r); err != nil {
+			w.Header().Set(APIHeader, strconv.Itoa(APIVersion))
+			err := checkAPI(r)
+			if err == nil {
+				err = fn(w, r)
+			}
+			if err != nil {
 				slog.Warn("request refused", "method", r.Method, "path", r.URL.Path, "viewer", viewerName(r), "error", err)
 				writeErr(w, err)
 			}
@@ -429,7 +434,7 @@ func (s *Server) people(ctx context.Context, a sharedb.Artifact) ([]string, erro
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL()})
+	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL(), "api": APIVersion})
 	return nil
 }
 

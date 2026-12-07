@@ -1,6 +1,7 @@
 package share
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -688,5 +690,43 @@ func TestRebase(t *testing.T) {
 	}
 	if rebase(files, "site.test") == nil {
 		t.Error("a base with no scheme was taken")
+	}
+}
+
+// API.md is the contract clients are built against: every route is in it,
+// and it names the version the service speaks.
+func TestAPIContract(t *testing.T) {
+	doc, err := os.ReadFile("API.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := regexp.MustCompile(`api\("([A-Z]+ /[^"]*)"`).FindAllSubmatch(src, -1)
+	if len(routes) < 40 {
+		t.Fatalf("found only %d routes in server.go", len(routes))
+	}
+	for _, m := range routes {
+		if !bytes.Contains(doc, []byte("`"+string(m[1])+"`")) {
+			t.Errorf("API.md does not describe %s", m[1])
+		}
+	}
+	if want := fmt.Sprintf("version %d\n", APIVersion); !bytes.Contains(doc, []byte(want)) {
+		t.Errorf("API.md is not for API %d", APIVersion)
+	}
+
+	w := newWorld(t)
+	var me struct{ API int }
+	res := w.call("ann", "GET", "/api/me", nil, &me)
+	if me.API != APIVersion || res.Header.Get(APIHeader) != strconv.Itoa(APIVersion) {
+		t.Fatalf("api %d, header %q", me.API, res.Header.Get(APIHeader))
+	}
+	for header, want := range map[string]int{"": 200, strconv.Itoa(APIVersion): 200, strconv.Itoa(APIVersion + 1): 426, "0": 426, "x": 400} {
+		res := w.do(Viewer{Name: "ann", Agent: true}, false, map[string]string{APIHeader: header}, "GET", "/api/me", nil, nil)
+		if res.StatusCode != want {
+			t.Errorf("%s: %q got %d, want %d", APIHeader, header, res.StatusCode, want)
+		}
 	}
 }
