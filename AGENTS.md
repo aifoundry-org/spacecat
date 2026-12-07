@@ -50,8 +50,19 @@ Rules for the tests themselves:
    trip on needs a new `APIVersion`; read the rules there first. A test
    fails if a route is missing from it.
 5. All SQL goes through sqlc: edit `schema/` and `query/`, then run
-   `go tool github.com/sqlc-dev/sqlc/cmd/sqlc generate`. Migrations are
-   numbered files applied once by name; never edit one that has shipped.
+   `go tool github.com/sqlc-dev/sqlc/cmd/sqlc generate`.
+5a. **No database upgrades between releases.** Until a release is tagged,
+   nobody has data to keep, so a schema change is an edit to the one schema
+   file in place: no `ALTER TABLE`, no new numbered file, no code that reads
+   an older layout. Before the first release that file is
+   `schema/001-init.sql` (`000-migrations.sql` only holds the table that
+   records what was applied), and a test fails if a second one appears.
+   A database made by an earlier unreleased build is thrown away, not
+   upgraded. When a release is tagged its schema files freeze; the changes
+   until the next release then all go into one new numbered file, edited in
+   place in the same way, and the test is moved on to name it. The
+   automatic `v0.N.…` tags CI puts on every push to main are builds, not
+   releases: a release is one a person declares.
 6. Never call the pool inside `store.tx`: there is one connection.
 7. `client/` is all another program imports to talk to the service; it
    depends on the standard library only (a test checks) and holds every

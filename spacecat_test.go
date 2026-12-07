@@ -775,3 +775,19 @@ func TestEvents(t *testing.T) {
 		t.Fatalf("a stranger subscribed: %d", res.StatusCode)
 	}
 }
+
+// Until the first release there is nothing to upgrade from, so the schema
+// is one file (beside the table that records migrations). See AGENTS.md.
+func TestOneSchemaFileBeforeTheFirstRelease(t *testing.T) {
+	entries, err := schemaFS.ReadDir("schema")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := []string{"000-migrations.sql", "001-init.sql"}; !slices.Equal(names, want) {
+		t.Fatalf("schema files %v, want %v: fold the change into 001-init.sql", names, want)
+	}
+}
