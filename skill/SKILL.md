@@ -143,6 +143,11 @@ A conversation is not a page: it holds tool output, paths, perhaps secrets.
 Do not publish a raw transcript. Write a page that says what the
 conversation found, and publish that.
 
+Some Shelleys have **Export or Share Conversation** in the conversation
+menu. Where it exists, a user who wants the transcript itself trims the
+Markdown there and presses **Share as a page**; they see exactly what will
+be published.
+
 ## The rest
 
 ```bash
