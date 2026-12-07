@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/aifoundry-org/spacecat/client"
 	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
@@ -42,7 +43,7 @@ func (s *Server) handleSaveLook(w http.ResponseWriter, r *http.Request) error {
 		return errf(400, "bad_request", "%v", err)
 	}
 	name := r.PathValue("name")
-	if name != Slugify(name) || req.Body == "" {
+	if name != client.Slugify(name) || req.Body == "" {
 		return errf(400, "bad_request", "A look needs a name of lowercase letters, digits and dashes, and a note.")
 	}
 	return s.store.q.SaveLook(r.Context(), sharedb.SaveLookParams{Owner: viewerOf(r).Name, Name: name, Body: req.Body})
