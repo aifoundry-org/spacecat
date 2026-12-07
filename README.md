@@ -45,3 +45,7 @@ SPACECAT_SOCKET=/tmp/sc.sock go run ./cmd/spacecat publish README.md
 
 The mascot is our own pixel drawing, a nod to Nyan Cat; it is not the
 original artwork.
+
+## License
+
+[Apache License 2.0](LICENSE).

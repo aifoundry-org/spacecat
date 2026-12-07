@@ -38,7 +38,7 @@ nfpms:
     homepage: https://github.com/aifoundry-org/spacecat
     maintainer: nekko.ai <support@nekko.ai>
     description: Pages shared between the users of one machine and their agents, over Tailscale.
-    license: See LICENSE
+    license: Apache-2.0
     bindir: /usr/bin
     contents:
       - src: packaging/spacecat.service
