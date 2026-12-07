@@ -22,6 +22,8 @@ import (
 	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
+const listenHint = "Comments that ask @shelley reach this conversation only while `spacecat listen` runs:\nstart it now as a background job; it ends, with the comment, when one arrives."
+
 const cliUsage = `usage: spacecat <command>
 
 Publish pages (HTML or Markdown) for the other users of this machine and
@@ -40,6 +42,7 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   revoke PAGE USER
   access PAGE restricted|everyone
   comments PAGE [-all]        threads, with the ids to reply to
+  listen                      wait for a comment that asks @shelley (run it in the background)
   comment PAGE [-block ID] [-quote WORDS] [-research] TEXT
   reply PAGE ID TEXT
   resolve PAGE ID
@@ -134,6 +137,8 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 	var me struct {
 		Name    string `json:"name"`
 		BaseURL string `json:"base_url"`
+		// Delivers: the user's Shelley brings comments to conversations itself.
+		Delivers bool `json:"delivers"`
 	}
 	if err := c.Do(ctx, "GET", "/api/me", nil, &me); err != nil {
 		return err
@@ -294,7 +299,37 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 		if a.Access == "restricted" && *with == "" && a.Version == 1 {
 			fmt.Fprintln(stdout, "Only you can open it. Share with: spacecat grant "+a.Slug+" USER")
 		}
+		if req.ConversationID != "" && !me.Delivers {
+			fmt.Fprintln(stdout, listenHint)
+		}
 		return nil
+
+	case "listen":
+		conv := fl.String("conversation", os.Getenv("SHELLEY_CONVERSATION_ID"), "the conversation to listen for")
+		if err := need(parse(), 0, "[-conversation ID]"); err != nil || *conv == "" {
+			return fmt.Errorf("usage: spacecat listen [-conversation ID], or with SHELLEY_CONVERSATION_ID set")
+		}
+		if me.Delivers {
+			return fmt.Errorf("your Shelley already brings comments to this conversation by itself; there is nothing to listen for")
+		}
+		// Listening again is this conversation saying it is done with the last one.
+		if err := c.Do(ctx, "POST", "/api/inbox/done", map[string]string{"conversation_id": *conv}, nil); err != nil {
+			return err
+		}
+		for {
+			var got []client.Mention
+			if err := c.Do(ctx, "GET", "/api/inbox?wait=55&conversation="+url.QueryEscape(*conv), nil, &got); err != nil {
+				return err
+			}
+			if len(got) == 0 {
+				continue
+			}
+			if err := c.Do(ctx, "POST", "/api/inbox/ack", map[string]int64{"id": got[0].ID}, nil); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "%s\nThen run `spacecat listen` again in the background, in the same turn, to hear the next one.\n", got[0].Text())
+			return nil
+		}
 
 	case "working":
 		title := fl.String("title", "", "title, when this opens a new page")

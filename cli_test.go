@@ -382,3 +382,57 @@ func TestMain(t *testing.T) {
 		t.Fatalf("a refusal exits %d", got)
 	}
 }
+
+func TestCLIListen(t *testing.T) {
+	s := newSock(t)
+	owner, browser := Viewer{Name: s.me}, map[string]string{"Sec-Fetch-Site": "same-origin"}
+	ask := func(slug, body string) {
+		t.Helper()
+		s.do(owner, true, browser, "POST", "/api/a/"+s.me+"/"+slug+"/comments", map[string]any{"body": body}, nil)
+	}
+	t.Setenv("SHELLEY_CONVERSATION_ID", "")
+	has(t, s.fails("listen"), "usage: spacecat listen")
+
+	// Publishing from a conversation says how comments get back to it.
+	t.Setenv("SHELLEY_CONVERSATION_ID", "c1")
+	has(t, s.ok("publish", s.file("plan.html", goodPage)), "spacecat listen")
+	t.Setenv("SHELLEY_CONVERSATION_ID", "c2")
+	s.ok("publish", s.file("other.html", goodPage))
+	t.Setenv("SHELLEY_CONVERSATION_ID", "c1")
+
+	// It waits for a comment to this conversation and no other.
+	heard := make(chan string, 1)
+	go func() {
+		out, err := s.run("listen")
+		if err != nil {
+			out = "error: " + err.Error()
+		}
+		heard <- out
+	}()
+	ask("other", "@shelley not for you")
+	ask("plan", "@shelley make it shorter")
+	out := <-heard
+	has(t, out, `<share_comment page="@`+s.me+`/plan" id="2" thread="2"`, "make it shorter",
+		"spacecat reply @"+s.me+"/plan 2", "spacecat listen")
+	if strings.Contains(out, "not for you") {
+		t.Fatalf("heard another conversation's comment:\n%s", out)
+	}
+
+	// What arrives with nobody listening waits; listening again says the
+	// last one is dealt with.
+	ask("plan", "@shelley and add a date")
+	has(t, s.ok("listen"), "add a date")
+	var threads []commentJSON
+	s.call(s.me, "GET", "/api/a/"+s.me+"/plan/comments", nil, &threads)
+	if !threads[0].Answered || threads[1].Answered {
+		t.Fatalf("answered: %v then %v, want true then false", threads[0].Answered, threads[1].Answered)
+	}
+	has(t, s.ok("listen", "-conversation", "c2"), "not for you")
+
+	// A Shelley that takes the whole inbox itself makes listening pointless.
+	s.call(s.me, "GET", "/api/inbox", nil, nil)
+	has(t, s.fails("listen"), "already")
+	if out := s.ok("publish", s.file("third.html", goodPage)); strings.Contains(out, "spacecat listen") {
+		t.Fatalf("told to listen though Shelley delivers:\n%s", out)
+	}
+}

@@ -87,7 +87,7 @@ the conversation behind the page), `handed` (and that conversation was asked).
 
 | Route | Does |
 |---|---|
-| `GET /api/me` | `name`, `login`, `agent`, `base_url`, `api` |
+| `GET /api/me` | `name`, `login`, `agent`, `base_url`, `api`, `delivers` (the caller's Shelley took its whole inbox in the last two minutes, so it brings comments to conversations itself) |
 | `POST /api/link` | Agent only. `url` of a one-time link that ties the browser that opens it to this UNIX user |
 | `GET /link` | The page that link opens (`?code=`) |
 
@@ -142,7 +142,7 @@ Shelleys of one user would both be handed each mention.
 
 | Route | Does |
 |---|---|
-| `GET /api/inbox` | Agent only. Mentions asked and not yet delivered. `?wait=SECONDS` (up to 55) holds the request until one arrives |
+| `GET /api/inbox` | Agent only. Mentions asked and not yet delivered. `?wait=SECONDS` (up to 55) holds the request until one arrives. `?conversation=ID` keeps those for one conversation: what `spacecat listen` asks for |
 | `POST /api/inbox/ack` | `id`: delivered to its conversation |
 | `POST /api/inbox/done` | `conversation_id`, `error`. A turn ended. No `error`: what it was given is answered. With `error`: it stays open, says why, and the owner is told. With `error` and no `conversation_id`: all of the caller's, as after a restart |
 

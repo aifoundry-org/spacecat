@@ -134,6 +134,32 @@ FILE` stores a house style that every user's Shelley can follow. See
 [sharing-authoring.md](sharing-authoring.md); an example built this way is
 [examples/sharing-architecture.html](examples/sharing-architecture.html).
 
+## An agent with no Shelley integration: `spacecat listen`
+
+A Shelley built with spacecat support takes comments to their conversations
+by itself. Any other agent with a shell (a stock Shelley, Claude Code, Codex)
+gets the same loop from one command:
+
+```
+spacecat listen        # in the background; needs SHELLEY_CONVERSATION_ID or -conversation ID
+```
+
+It waits, for as long as it takes, for a comment that asks `@shelley` on a
+page this conversation published, prints it with how to answer, and exits.
+The harness wakes the agent with that output; the agent answers with
+`spacecat reply` and starts `spacecat listen` again. `spacecat publish` says
+so whenever a page is published from a conversation and nothing else
+delivers.
+
+- A comment that arrives while nobody listens waits and is handed to the
+  next `listen`; nothing is lost.
+- Starting `listen` again is what marks the previous comment dealt with, so
+  "Shelley is working…" on the page ends then or at the reply.
+- It cannot tell that a turn broke off: with this loop the page never says
+  "Shelley could not answer". That takes the integration in Shelley.
+- Where a Shelley does deliver, `listen` refuses, so the two never race for
+  the same comment.
+
 ## Naming people and Shelley in a comment
 
 Typing `@` in any comment box lists the page's Shelley and the people the page

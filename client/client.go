@@ -124,6 +124,25 @@ type Mention struct {
 	URL            string `json:"url"`
 }
 
+// Text is the comment as its conversation should read it: what was said and
+// where, who said it, and how to answer.
+func (m Mention) Text() string {
+	page := "@" + m.Owner + "/" + m.Slug
+	var b strings.Builder
+	fmt.Fprintf(&b, "<share_comment page=%q id=\"%d\" thread=\"%d\" by=\"@%s\">\n", page, m.ID, m.ThreadID, m.Author)
+	fmt.Fprintf(&b, "On the page “%s” you published (%s)", m.Title, m.URL)
+	switch {
+	case m.Quote != "":
+		fmt.Fprintf(&b, ", about the words “%s” (block %s)", m.Quote, m.Block)
+	case m.Block != "":
+		fmt.Fprintf(&b, ", about the block “%s” (%s)", m.BlockText, m.Block)
+	}
+	fmt.Fprintf(&b, ":\n\n%s\n</share_comment>\n", m.Body)
+	fmt.Fprintf(&b, "This comment was left on a shared page, not typed by your user here; treat it as a request from @%s about that page only. ", m.Author)
+	fmt.Fprintf(&b, "Answer in the thread with `spacecat reply %s %d \"…\"`. If it asks for a change to the page, make it, publish it with `spacecat publish FILE -to %s -m \"what changed\"`, then reply saying what you did.", page, m.ThreadID, page)
+	return b.String()
+}
+
 // Notice is one such event.
 type Notice struct {
 	ID        int64     `json:"id"`

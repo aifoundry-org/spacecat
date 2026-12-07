@@ -57,12 +57,15 @@ type Server struct {
 
 	mu   sync.Mutex
 	subs map[string]map[chan struct{}]struct{}
+	// took is when each user's agent last asked for its whole inbox: a
+	// Shelley that delivers comments to conversations itself.
+	took map[string]time.Time
 }
 
 // NewServer returns a Server. identify must resolve tailnet logins that
 // were linked to UNIX users itself, with (*Server).Resolve.
 func NewServer(store *Store, baseURL func() string) *Server {
-	return &Server{store: store, BaseURL: baseURL, subs: map[string]map[chan struct{}]struct{}{}}
+	return &Server{store: store, BaseURL: baseURL, subs: map[string]map[chan struct{}]struct{}{}, took: map[string]time.Time{}}
 }
 
 // Resolve turns a tailnet login into a Viewer, using the linked UNIX user if any.
@@ -435,7 +438,7 @@ func (s *Server) people(ctx context.Context, a sharedb.Artifact) ([]string, erro
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL(), "api": client.APIVersion})
+	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL(), "api": client.APIVersion, "delivers": s.delivers(v.Name)})
 	return nil
 }
 

@@ -309,6 +309,11 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 		return errf(403, "forbidden", "The inbox is for the owner's Shelley.")
 	}
 	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+	only := r.URL.Query().Get("conversation")
+	if only == "" {
+		s.taking(v.Name)
+		defer s.taking(v.Name)
+	}
 	ch, cancel := s.subscribe(ownerKey(v.Name))
 	defer cancel()
 	deadline := time.NewTimer(time.Duration(min(wait, 55)) * time.Second)
@@ -318,9 +323,12 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		if len(rows) > 0 {
+		{
 			out := []client.Mention{}
 			for _, c := range rows {
+				if only != "" && c.ConversationID != only {
+					continue
+				}
 				m := client.Mention{
 					ID: c.ID, ThreadID: c.ID, Owner: c.Owner, Slug: c.Slug, Title: c.Title, ConversationID: c.ConversationID,
 					Author: c.Author, Agent: c.Agent, Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body,
@@ -336,8 +344,10 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 				}
 				out = append(out, m)
 			}
-			writeJSON(w, 200, out)
-			return nil
+			if len(out) > 0 {
+				writeJSON(w, 200, out)
+				return nil
+			}
 		}
 		select {
 		case <-ch:
@@ -348,6 +358,21 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
+}
+
+// taking notes that user's agent asked for its whole inbox.
+func (s *Server) taking(user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.took[user] = time.Now()
+}
+
+// delivers reports whether user's Shelley takes comments to their
+// conversations itself, so that no conversation need listen for its own.
+func (s *Server) delivers(user string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Since(s.took[user]) < 2*time.Minute
 }
 
 // handleInboxDone is a Shelley saying that a conversation's turn ended. With
