@@ -144,7 +144,7 @@
   }
 
   let pill;
-  const dropPill = () => { if (pill) pill.remove(); pill = null; };
+  const dropPill = () => { if (pill) { pill.remove(); send({ type: "selection", on: false }); } pill = null; };
   document.addEventListener("mouseup", () => setTimeout(() => {
     dropPill();
     const sel = getSelection();
@@ -165,6 +165,7 @@
       dropPill();
     };
     layer.appendChild(pill);
+    send({ type: "selection", on: true });
   }));
 
   document.addEventListener("click", (e) => {

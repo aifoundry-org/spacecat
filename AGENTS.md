@@ -1,3 +1,47 @@
+## Test first
+
+This project is built test-first. For every change of behaviour, in this order:
+
+1. **Write the test.** It states the behaviour in the terms of whoever sees
+   it: an agent running `spacecat …`, a client calling the API, a person in
+   the viewer.
+2. **Run it and watch it fail for the reason you expect.** A test you never
+   saw fail proves nothing. A compile error counts only when the missing
+   thing is the point.
+3. **Write the least code that passes it.** Then refactor with the tests green.
+4. **Commit test and code together.** Say in the message what the test
+   pins down.
+
+A bug is fixed the same way: first a test that shows it, then the fix.
+Refactoring that changes no behaviour needs no new test, only green ones.
+If a change cannot be tested, say why in the commit message; "it is UI" is
+not a reason (see `web_test.go`).
+
+Where each kind of test lives:
+
+| What changes | Test it in | Through |
+| --- | --- | --- |
+| API, access rules, storage | `spacecat_test.go` | `w.call(user, …)` as that user's agent, `w.do(Viewer{…}, …)` as a person |
+| The `spacecat` command, the client | `cli_test.go` | `s.ok(args…)` / `s.fails(args…)` against a service on a real Unix socket |
+| The daemon: flags, doors, identity | `cmd/spacecat/main_test.go` | `start(ctx, config{…})` |
+| The viewer and the scripts put into pages (`web/`) | `web_test.go` | a real browser: `b.click`, `b.typeIn`, `b.inFrame(x, y)`, `b.sees(text)` |
+
+Rules for the tests themselves:
+
+- Test through the doors above, never by calling unexported helpers, so
+  the tests survive refactoring.
+- No sleeps. Wait for the thing itself: `b.sees`, `b.until`, the long-poll
+  routes, a channel.
+- Browser tests act with real pointer and key events and wait with
+  `b.until`, never `chromedp.Poll`: Poll counts as a user gesture, which
+  hides the rule that a page may save only after its reader acted.
+- Browser tests need Chrome on PATH or in `$SPACECAT_BROWSER`. Without one
+  they skip locally and fail in CI.
+- `scripts/cover` runs everything and fails under the coverage floor written
+  in it. CI runs it. Raise the floor when you raise coverage; never lower it.
+
+## The rest
+
 1. Never add sleeps to tests.
 2. Brevity. One way of doing things; refactor as needed.
 3. If something doesn't work, propagate the error. No fallbacks.
@@ -13,7 +57,8 @@
 8. The viewer (`web/`) is vanilla JS, no build step. Never use alert(),
    confirm() or prompt().
 9. `web/logo.svg` and `web/cat.svg` are drawn by `scripts/logo.py`; edit that.
-10. Test with `go test ./...`. To look at it: `go run ./cmd/spacecat serve
+10. Test with `scripts/cover` (or `go test ./...` while iterating). To look
+    at it: `go run ./cmd/spacecat serve
     -dir /tmp/sc -socket /tmp/sc.sock -base-url http://localhost:8013 -dev
     127.0.0.1:8013=$USER`, then `SPACECAT_SOCKET=/tmp/sc.sock go run
     ./cmd/spacecat publish FILE`.

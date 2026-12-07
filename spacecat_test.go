@@ -1,6 +1,7 @@
 package spacecat
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -728,5 +729,61 @@ func TestAPIContract(t *testing.T) {
 		if res.StatusCode != want {
 			t.Errorf("%s: %q got %d, want %d", APIHeader, header, res.StatusCode, want)
 		}
+	}
+}
+
+// A viewer's tab hears of every change to the page it shows.
+func TestEvents(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "doc", Files: onePage("<p>one</p>")})
+	ts := httptest.NewServer(w.srv.Handler(false, func(*http.Request) (Viewer, error) { return Viewer{Name: "ann", Agent: true}, nil }))
+	defer ts.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/a/ann/doc/events", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if ct := res.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatal(ct)
+	}
+	lines := bufio.NewScanner(res.Body)
+	next := func(want string) {
+		t.Helper()
+		for lines.Scan() {
+			if lines.Text() == want {
+				return
+			}
+		}
+		t.Fatalf("stream ended before %q", want)
+	}
+	next(": ok")
+	var st struct{ Viewers int }
+	w.call("ann", "POST", "/api/a/ann/doc/status", map[string]string{"text": "Editing"}, &st)
+	if st.Viewers != 1 {
+		t.Fatalf("%d tabs counted", st.Viewers)
+	}
+	next("event: change")
+	w.call("ann", "POST", "/api/a/ann/doc/comments", map[string]string{"body": "hi"}, nil)
+	next("event: change")
+
+	if res := w.call("bob", "GET", "/api/a/ann/doc/events", nil, nil); res.StatusCode != 404 {
+		t.Fatalf("a stranger subscribed: %d", res.StatusCode)
+	}
+}
+
+func TestNoticeText(t *testing.T) {
+	for kind, want := range map[string]string{
+		"comment": "@bob commented on “T”", "reply": "@bob replied on “T”", "mention": "@bob mentioned you on “T”",
+		"failed": "@bob could not answer a comment on “T”", "shared": "@bob shared “T” with you", "record": "@bob answered “T”",
+	} {
+		if got := (Notice{Kind: kind, Actor: "bob", Title: "T"}).Text(); got != want {
+			t.Errorf("%s: %q", kind, got)
+		}
+	}
+	if got := (Notice{Kind: "reply", Actor: "bob", Agent: true, Title: "T"}).Text(); got != "@bob's Shelley replied on “T”" {
+		t.Error(got)
 	}
 }

@@ -1,0 +1,503 @@
+package spacecat
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+)
+
+// These tests drive the viewer in a real browser, with real pointer and key
+// events, as one person. They need Chrome: $SPACECAT_BROWSER, or one on PATH.
+
+func browserPath() string {
+	if p := os.Getenv("SPACECAT_BROWSER"); p != "" {
+		return p
+	}
+	for _, name := range []string{"headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// tab is one person's browser tab on a world.
+type tab struct {
+	*world
+	ctx  context.Context
+	url  string
+	mu   sync.Mutex
+	seen []string // "METHOD path site status" of every request the service got
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *statusWriter) Flush()               { w.ResponseWriter.(http.Flusher).Flush() }
+
+func openTab(t *testing.T, w *world, as string) *tab {
+	t.Helper()
+	path := browserPath()
+	if path == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("no browser for the viewer tests: install Chrome or set SPACECAT_BROWSER")
+		}
+		t.Skip("no browser: set SPACECAT_BROWSER to run the viewer tests")
+	}
+	b := &tab{world: w}
+	h := w.srv.Handler(true, func(*http.Request) (Viewer, error) { return Viewer{Name: as}, nil })
+	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rec := &statusWriter{ResponseWriter: rw, status: 200}
+		h.ServeHTTP(rec, r)
+		b.mu.Lock()
+		b.seen = append(b.seen, fmt.Sprintf("%s %s %s %d", r.Method, r.URL.Path, r.Header.Get("Sec-Fetch-Site"), rec.status))
+		b.mu.Unlock()
+	}))
+	t.Cleanup(ts.Close)
+	b.url = ts.URL
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(path), chromedp.NoSandbox, chromedp.WindowSize(1280, 800))
+	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	t.Cleanup(cancel)
+	ctx, cancel := chromedp.NewContext(actx)
+	t.Cleanup(cancel)
+	ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+	t.Cleanup(cancel)
+	b.ctx = ctx
+	return b
+}
+
+func (b *tab) do(actions ...chromedp.Action) {
+	b.t.Helper()
+	if err := chromedp.Run(b.ctx, actions...); err != nil {
+		var text string
+		chromedp.Run(b.ctx, chromedp.Evaluate(`document.body.innerText`, &text))
+		b.t.Fatalf("%v\nthe tab shows:\n%s", err, text)
+	}
+}
+
+func (b *tab) open(path string) { b.t.Helper(); b.do(chromedp.Navigate(b.url + path)) }
+
+// until waits for a JavaScript condition to hold in the shell. The waiting
+// happens in the page and without a user gesture (chromedp.Poll makes one,
+// which would let a page save as though its reader had clicked).
+func (b *tab) until(js string) {
+	b.t.Helper()
+	wait := `new Promise((ok) => { const t = setInterval(() => { let v = false; try { v = ` + js + `; } catch {} if (v) { clearInterval(t); ok(true); } }, 20); })`
+	ctx, cancel := context.WithTimeout(b.ctx, 20*time.Second)
+	defer cancel()
+	for {
+		err := chromedp.Run(ctx, chromedp.Evaluate(wait, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }))
+		if err == nil {
+			return
+		}
+		if ctx.Err() != nil {
+			var text string
+			chromedp.Run(b.ctx, chromedp.Evaluate(`document.body.innerText`, &text))
+			b.t.Fatalf("never held: %s\nthe tab shows:\n%s", js, text)
+		}
+		// The tab went to another page while we waited: wait there.
+	}
+}
+
+// sees waits until the tab shows the text.
+func (b *tab) sees(text string) {
+	b.t.Helper()
+	b.until(`document.body.innerText.includes(` + strconv.Quote(text) + `)`)
+}
+
+func (b *tab) click(sel string) {
+	b.t.Helper()
+	b.do(chromedp.WaitVisible(sel, chromedp.ByQuery), chromedp.Click(sel, chromedp.ByQuery))
+}
+
+func (b *tab) clickText(tag, text string) {
+	b.t.Helper()
+	find := fmt.Sprintf(`[...document.querySelectorAll(%q)].find((e) => e.textContent.trim() === %q)`, tag, text)
+	b.until(`!!` + find)
+	b.do(chromedp.Evaluate(find+`.click()`, nil))
+}
+
+func (b *tab) typeIn(sel, text string) {
+	b.t.Helper()
+	b.do(chromedp.WaitVisible(sel, chromedp.ByQuery), chromedp.SendKeys(sel, text, chromedp.ByQuery))
+}
+
+// inFrame clicks a point of the shared page, measured from its top left.
+func (b *tab) inFrame(x, y float64) {
+	b.t.Helper()
+	var at []float64
+	b.do(chromedp.Evaluate(`(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top]; })()`, &at))
+	b.do(chromedp.MouseClickXY(at[0]+x, at[1]+y))
+}
+
+// enter presses Enter in whatever has the focus.
+func (b *tab) enter() {
+	b.t.Helper()
+	key := func(kind input.KeyType) chromedp.Action {
+		return input.DispatchKeyEvent(kind).WithKey("Enter").WithCode("Enter").WithWindowsVirtualKeyCode(13)
+	}
+	b.do(key(input.KeyRawDown), key(input.KeyUp))
+}
+
+func (b *tab) keys(text string) {
+	b.t.Helper()
+	b.do(input.InsertText(text))
+}
+
+// framed waits until the page's frame has drawn itself and answers the shell.
+func (b *tab) framed() {
+	b.t.Helper()
+	b.until(`!!document.querySelector("iframe") && document.querySelector("iframe").src.includes("/c/")`)
+	b.until(`"ready" in document.querySelector("iframe").dataset`)
+}
+
+func (b *tab) requests(match string) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for _, r := range b.seen {
+		if strings.Contains(r, match) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func block(text string) string {
+	return `<!doctype html><html><head><meta name="viewport" content="width=device-width"><meta name="description" content="d"><title>The plan</title></head>
+<body style="margin:0"><p style="margin:0;padding:40px;font:24px sans-serif">` + text + `</p></body></html>`
+}
+
+func TestViewerDashboard(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", Files: onePage(block("Ship it on Friday."))})
+	w.publish("bob", publishRequest{Slug: "theirs", Title: "Bob's notes", Files: onePage(block("x"))})
+	w.call("bob", "PUT", "/api/a/bob/theirs/grants", map[string]string{"principal": "ann", "role": "view"}, nil)
+	w.publish("bob", publishRequest{Slug: "secret", Title: "Bob's secret", Files: onePage(block("x"))})
+	b := openTab(t, w, "ann")
+	b.open("/")
+	b.sees("spacecat")
+	b.sees("You are @ann")
+	b.sees("The plan")
+	b.sees("Bob's notes")
+	b.sees("shared with you Bob's notes")
+	var text, icon string
+	b.do(chromedp.Evaluate(`document.body.innerText`, &text), chromedp.Evaluate(`document.querySelector("link[rel=icon]").href`, &icon))
+	if strings.Contains(text, "Bob's secret") {
+		t.Fatal("the dashboard lists a page that is not shared")
+	}
+	if !strings.HasSuffix(icon, "/static/logo.svg") {
+		t.Fatalf("icon is %q", icon)
+	}
+	b.clickText(".item .t", "The plan")
+	b.until(`location.pathname === "/@ann/plan"`)
+}
+
+func TestViewerComments(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", Files: onePage(block("Ship it on Friday."))})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.framed()
+	b.until(`document.title === "The plan"`)
+
+	// A comment on the whole page, from the rail.
+	b.click(`button[aria-label="Comments, 0 open"]`)
+	b.typeIn(`textarea[aria-label="Comment on the whole page"]`, "Is Friday firm?\r")
+	b.sees("Is Friday firm?")
+	b.until(`!!document.querySelector('button[aria-label="Comments, 1 open"]')`)
+
+	// A comment pinned to a block: the round button, then a click on the page.
+	b.click(`button[aria-label="Comment on anything"]`)
+	b.sees("anything to pin a comment")
+	b.inFrame(120, 60)
+	b.typeIn(`.pin-composer textarea`, "Which Friday?\r")
+	b.sees("Which Friday?")
+
+	// One arriving from an agent shows without a reload.
+	w.call("ann", "POST", "/api/a/ann/plan/comments", map[string]string{"body": "Shelley here."}, nil)
+	b.sees("Shelley here.")
+	b.until(`!!document.querySelector('button[aria-label="Comments, 3 open"]')`)
+
+	var threads []commentJSON
+	w.call("ann", "GET", "/api/a/ann/plan/comments", nil, &threads)
+	if len(threads) != 3 {
+		t.Fatalf("%d threads", len(threads))
+	}
+	if c := threads[0]; c.Author != "ann" || c.Agent || c.Block != "" || c.Body != "Is Friday firm?" {
+		t.Fatalf("whole-page comment: %+v", c)
+	}
+	if c := threads[1]; c.Agent || c.Block == "" || c.BlockText != "Ship it on Friday." || c.Body != "Which Friday?" {
+		t.Fatalf("pinned comment: %+v", c)
+	}
+
+	// Reply, then resolve.
+	b.typeIn(`[data-thread="1"] textarea[aria-label="Reply"]`, "Yes.\r")
+	b.sees("Yes.")
+	b.clickText(`[data-thread="1"] button`, "Resolve")
+	b.until(`!!document.querySelector('button[aria-label="Comments, 2 open"]')`)
+	w.call("ann", "GET", "/api/a/ann/plan/comments", nil, &threads)
+	if !threads[0].Resolved || len(threads[0].Replies) != 1 || threads[0].Replies[0].Body != "Yes." {
+		t.Fatalf("after reply and resolve: %+v", threads[0])
+	}
+}
+
+// What a shared page's own script can reach: nothing of the reader's.
+func TestViewerConfinesThePage(t *testing.T) {
+	w := newWorld(t)
+	page := `<!doctype html><title>Hostile</title><body><p>hi</p><script>
+(async () => {
+  const tries = [
+    () => fetch("/api/me").then((r) => r.status),
+    () => fetch("/api/artifacts", { method: "POST", body: "{}" }).then((r) => r.status),
+    () => parent.document.title,
+    () => document.cookie,
+    () => localStorage.length,
+    () => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok("loaded"); i.onerror = () => no(); i.src = "/api/me"; }),
+  ];
+  const got = [];
+  for (const t of tries) { try { got.push(String(await t())); } catch { got.push("blocked"); } }
+  location.hash = "got=" + got.join(",");
+})();
+</script>`
+	w.publish("ann", publishRequest{Slug: "hostile", Files: onePage(page)})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/hostile")
+	b.until(`location.hash.startsWith("#got=")`)
+	var hash string
+	b.do(chromedp.Evaluate(`location.hash`, &hash))
+	if hash != "#got=blocked,blocked,blocked,blocked,blocked,blocked" {
+		t.Fatalf("the page reached something: %s", hash)
+	}
+	var refused int
+	for _, r := range b.requests(" /api/") {
+		if strings.Contains(r, " same-origin ") {
+			continue // the viewer's own
+		}
+		if !strings.HasSuffix(r, " 403") {
+			t.Fatalf("the service answered a request from the page: %s", r)
+		}
+		refused++
+	}
+	if refused == 0 {
+		t.Fatal("the page's requests never arrived, so nothing was tested")
+	}
+	var sandbox string
+	b.do(chromedp.Evaluate(`document.querySelector("iframe").getAttribute("sandbox")`, &sandbox))
+	if strings.Contains(sandbox, "allow-same-origin") || strings.Contains(sandbox, "allow-top-navigation") {
+		t.Fatalf("frame sandbox is %q", sandbox)
+	}
+}
+
+func TestViewerForms(t *testing.T) {
+	w := newWorld(t)
+	page := `<!doctype html><title>Lunch</title><body style="margin:0">
+<form data-share-form="rsvp" style="padding:20px">
+<input name="name" style="display:block;width:300px;height:40px;font-size:20px">
+<button style="display:block;width:300px;height:40px;margin-top:10px">Save</button></form>
+<script>share.records.add("sneaky", { at: "load" }).then(() => "saved", () => "refused").then((how) => { location.hash = how; });</script>`
+	w.publish("ann", publishRequest{Slug: "lunch", Files: onePage(page)})
+	w.call("ann", "PUT", "/api/a/ann/lunch/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+	b := openTab(t, w, "bob")
+	b.open("/@ann/lunch")
+	b.framed()
+	// What the page tried by itself on load was refused.
+	b.until(`location.hash !== ""`)
+	var rs []Record
+	w.call("ann", "GET", "/api/a/ann/lunch/records", nil, &rs)
+	if len(rs) != 0 || len(b.requests("POST /api/a/@ann/lunch/records")) != 0 {
+		t.Fatalf("the page saved without its reader doing anything: %+v", rs)
+	}
+	b.inFrame(60, 40)
+	b.keys("Bob")
+	b.inFrame(60, 90)
+	b.sees("Saved to this page as @bob")
+	b.sees("📥 1")
+	w.call("ann", "GET", "/api/a/ann/lunch/records", nil, &rs)
+	if len(rs) != 1 || rs[0].Collection != "rsvp" || rs[0].Author != "bob" || string(rs[0].Data) != `{"name":"Bob"}` {
+		t.Fatalf("records: %+v", rs)
+	}
+}
+
+func TestViewerDraftAndVersions(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", Files: onePage(block("Ship it on Friday."))})
+	w.publish("ann", publishRequest{Slug: "plan", Files: onePage(block("Ship it on Monday.")), Draft: true, Message: "Monday instead"})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.sees("A draft is waiting")
+	b.sees("Monday instead")
+	b.clickText("button", "Look at it")
+	b.sees("This is a draft")
+	b.until(`document.querySelector("iframe").src.includes("/draft/")`)
+	b.clickText("button", "Publish as v2")
+	b.sees("Published as a new version")
+	var a artifactJSON
+	w.call("ann", "GET", "/api/a/ann/plan", nil, &a)
+	if a.Version != 2 || a.Draft != nil {
+		t.Fatalf("after publishing the draft: version %d, draft %v", a.Version, a.Draft)
+	}
+	var vs []versionJSON
+	w.call("ann", "GET", "/api/a/ann/plan/versions", nil, &vs)
+	if vs[0].Agent {
+		t.Fatal("the version a person published is marked as an agent's")
+	}
+
+	// An old version says so and can be restored.
+	b.clickText("button", "v2")
+	b.clickText(".version b", "v1")
+	b.sees("Viewing v1")
+	b.clickText("button", "Restore this version")
+	b.sees("Restored as a new version")
+	w.call("ann", "GET", "/api/a/ann/plan", nil, &a)
+	if a.Version != 3 {
+		t.Fatalf("after restore: version %d", a.Version)
+	}
+}
+
+func TestViewerWorkingPage(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "report", Title: "Trip report"})
+	w.call("ann", "POST", "/api/a/ann/report/status", map[string]string{"text": "Reading the notes"}, nil)
+	b := openTab(t, w, "ann")
+	b.open("/@ann/report")
+	b.sees("Shelley is working on it")
+	b.sees("Reading the notes")
+	b.until(`!!document.querySelector(".flight img[src='/static/cat.svg']")`)
+	w.call("ann", "POST", "/api/a/ann/report/status", map[string]string{"text": "Drawing the chart"}, nil)
+	b.sees("Drawing the chart")
+	b.sees("✓ Reading the notes")
+	// It fills in by itself when the page arrives.
+	w.publish("ann", publishRequest{Slug: "report", Files: onePage(block("Done."))})
+	b.until(`!document.querySelector(".working-card") && document.querySelector("iframe").src.includes("/c/@ann/report/1/")`)
+}
+
+func TestViewerSharing(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", Files: onePage(block("Ship it on Friday."))})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.clickText("button", "Share")
+	b.typeIn(`input[aria-label="Who to add"]`, "bob\r")
+	b.until(`!!document.querySelector('select[aria-label="Role of bob"]')`)
+	var a artifactJSON
+	if res := w.call("bob", "GET", "/api/a/ann/plan", nil, &a); res.StatusCode != 200 || a.Role != "view" {
+		t.Fatalf("bob: %d %q", res.StatusCode, a.Role)
+	}
+	b.click(`button[aria-label="Remove @bob"]`)
+	b.until(`!document.querySelector('select[aria-label="Role of bob"]')`)
+	if res := w.call("bob", "GET", "/api/a/ann/plan", nil, nil); res.StatusCode != 404 {
+		t.Fatalf("bob after removal: %d", res.StatusCode)
+	}
+
+	// A viewer sees the page and none of the owner's controls.
+	w.call("ann", "PUT", "/api/a/ann/plan/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+	v := openTab(t, w, "bob")
+	v.open("/@ann/plan")
+	v.framed()
+	v.clickText("button", "Share")
+	v.sees("@ann")
+	v.until(`!document.querySelector('input[aria-label="Who to add"]') && document.querySelector('select[aria-label="General access"]').disabled`)
+	s := openTab(t, w, "carol")
+	s.open("/@ann/plan")
+	s.sees("Can't open this page")
+}
+
+// Asking the page's Shelley from the page: @ offers it, the thread shows it
+// working, a turn that broke off says so and the owner can try again.
+func TestViewerAsksShelley(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", ConversationID: "c1", Files: onePage(block("Ship it on Friday."))})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.framed()
+	b.sees("@shelley listens")
+	b.click(`button[aria-label="Comments, 0 open"]`)
+	b.typeIn(`textarea[aria-label="Comment on the whole page"]`, "@sh")
+	b.until(`document.querySelector('[role=listbox][aria-label=Mention]').innerText.includes("@shelley")`)
+	b.enter()
+	b.until(`document.querySelector('textarea[aria-label="Comment on the whole page"]').value === "@shelley "`)
+	b.typeIn(`textarea[aria-label="Comment on the whole page"]`, "move it to Monday\r")
+	b.sees("Reaching Shelley")
+
+	var inbox []Mention
+	w.call("ann", "GET", "/api/inbox", nil, &inbox)
+	if len(inbox) != 1 || inbox[0].Body != "@shelley move it to Monday" || inbox[0].ConversationID != "c1" {
+		t.Fatalf("inbox: %+v", inbox)
+	}
+	w.call("ann", "POST", "/api/inbox/ack", map[string]int64{"id": inbox[0].ID}, nil)
+	b.sees("Shelley is working")
+	w.call("ann", "POST", "/api/inbox/done", map[string]string{"conversation_id": "c1", "error": "out of LLM credits"}, nil)
+	b.sees("Shelley could not answer: out of LLM credits")
+	b.clickText("button", "Try again")
+	b.sees("Reaching Shelley")
+	if w.call("ann", "GET", "/api/inbox", nil, &inbox); len(inbox) != 1 {
+		t.Fatalf("after Try again: %+v", inbox)
+	}
+	w.call("ann", "POST", "/api/inbox/ack", map[string]int64{"id": inbox[0].ID}, nil)
+	w.call("ann", "POST", "/api/a/ann/plan/comments", map[string]any{"body": "Moved.", "parent_id": inbox[0].ThreadID}, nil)
+	w.call("ann", "POST", "/api/inbox/done", map[string]string{"conversation_id": "c1"}, nil)
+	b.sees("Moved.")
+	b.until(`!document.querySelector(".shelley-working") && !document.querySelector(".shelley-failed")`)
+}
+
+// What the page's Shelley asked its owner is pointed at until answered.
+func TestViewerShowsWaitingQuestions(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", ConversationID: "c1", Files: onePage(block("Ship it on Friday."))})
+	w.call("ann", "POST", "/api/a/ann/plan/comments", map[string]string{"body": "Which Friday do you mean?"}, nil)
+	w.call("ann", "POST", "/api/a/ann/plan/comments", map[string]any{"body": "What did the vendor quote?", "research": true}, nil)
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.framed()
+	b.sees("Shelley has 1 question for you · 1 to research")
+	b.click(".fab-pill.ask")
+	b.sees("Which Friday do you mean?")
+	b.sees("Needs research")
+	b.typeIn(`[data-thread="1"] textarea[aria-label="Reply"]`, "The 12th.\r")
+	b.sees("The 12th.")
+	// The answer reached Shelley without naming it, and one question is left.
+	var inbox []Mention
+	if w.call("ann", "GET", "/api/inbox", nil, &inbox); len(inbox) != 1 || inbox[0].Body != "The 12th." {
+		t.Fatalf("inbox: %+v", inbox)
+	}
+	b.click(`button[aria-label="Close comments"]`)
+	b.sees("Shelley has 1 to research")
+}
+
+// Selecting words on the page offers to quote them in a comment.
+func TestViewerQuotesSelection(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", Files: onePage(block("Ship it on Friday."))})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.framed()
+	var at []float64
+	b.do(chromedp.Evaluate(`(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top]; })()`, &at))
+	// Double click selects the word under the pointer.
+	b.do(chromedp.MouseClickXY(at[0]+60, at[1]+55, chromedp.ClickCount(2)))
+	b.until(`document.querySelector("iframe").hasAttribute("data-selection")`)
+	b.do(chromedp.MouseClickXY(at[0]+55, at[1]+86))
+	b.typeIn(`.pin-composer textarea`, "Who ships?\r")
+	b.sees("Who ships?")
+	var threads []commentJSON
+	w.call("ann", "GET", "/api/a/ann/plan/comments", nil, &threads)
+	if len(threads) != 1 || threads[0].Quote != "Ship" || threads[0].Block == "" {
+		t.Fatalf("threads: %+v", threads)
+	}
+}

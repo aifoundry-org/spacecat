@@ -14,14 +14,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"os/user"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/tailscale/peercred"
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn"
 	"tailscale.com/tsnet"
 
@@ -33,102 +32,121 @@ type devFlags []string
 func (d *devFlags) String() string     { return strings.Join(*d, ",") }
 func (d *devFlags) Set(v string) error { *d = append(*d, v); return nil }
 
+type config struct {
+	dir, socket, baseURL string
+	tailnet              bool
+	dev                  []string // ADDR=USER
+}
+
 func main() {
 	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		spacecat.RunCLI(os.Args[1:])
-		return
+		os.Exit(spacecat.Main(os.Args[1:]))
 	}
+	var cfg config
 	fs := flag.NewFlagSet("spacecat serve", flag.ExitOnError)
-	dir := fs.String("dir", "", "state directory (required)")
-	socket := fs.String("socket", spacecat.DefaultSocket, "Unix socket the agents of this host talk to")
-	tailnet := fs.Bool("tailnet", false, "serve browsers on the tailnet, as node spacecat-<host>")
-	baseURL := fs.String("base-url", "", "address browsers use, when not on the tailnet")
-	var dev devFlags
-	fs.Var(&dev, "dev", "ADDR=USER: serve browsers on ADDR without TLS, every request acting as USER (testing only; repeatable)")
+	fs.StringVar(&cfg.dir, "dir", "", "state directory (required)")
+	fs.StringVar(&cfg.socket, "socket", spacecat.DefaultSocket, "Unix socket the agents of this host talk to")
+	fs.BoolVar(&cfg.tailnet, "tailnet", false, "serve browsers on the tailnet, as node spacecat-<host>")
+	fs.StringVar(&cfg.baseURL, "base-url", "", "address browsers use, when not on the tailnet")
+	fs.Var((*devFlags)(&cfg.dev), "dev", "ADDR=USER: serve browsers on ADDR without TLS, every request acting as USER (testing only; repeatable)")
 	fs.Parse(os.Args[2:])
-	if *dir == "" {
+	if cfg.dir == "" {
 		fs.Usage()
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *dir, *socket, *tailnet, *baseURL, dev); err != nil {
+	svc, err := start(ctx, cfg)
+	if err == nil {
+		err = svc.wait()
+	}
+	if err != nil {
 		log.Fatal("spacecat: ", err)
 	}
 }
 
-type peerKey struct{}
+// service is a started daemon.
+type service struct {
+	dev  []string     // where each -dev door listens
+	wait func() error // returns when ctx ends or a door fails; releases everything
+}
 
-func run(ctx context.Context, dir, socket string, tailnet bool, baseURL string, dev []string) error {
-	store, err := spacecat.OpenStore(ctx, dir)
+// start opens the store and every door, and returns once they listen.
+func start(ctx context.Context, cfg config) (_ *service, err error) {
+	store, err := spacecat.OpenStore(ctx, cfg.dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer store.Close()
+	var doors []net.Listener
+	closeAll := func() {
+		for _, ln := range doors {
+			ln.Close()
+		}
+		store.Close()
+	}
+	defer func() {
+		if err != nil {
+			closeAll()
+		}
+	}()
 	var base atomic.Pointer[string]
-	base.Store(&baseURL)
+	base.Store(&cfg.baseURL)
 	srv := spacecat.NewServer(store, func() string { return *base.Load() })
-	errc := make(chan error, 4)
+	errc := make(chan error, 2+len(cfg.dev))
 
-	// The agents' door. Who is calling is whoever owns the connecting
-	// process, which the kernel tells us; nothing the caller sends is trusted.
-	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	if err := os.Remove(cfg.socket); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
-	ln, err := net.Listen("unix", socket)
+	ln, err := net.Listen("unix", cfg.socket)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer ln.Close()
-	if err := os.Chmod(socket, 0o666); err != nil {
-		return err
+	doors = append(doors, ln)
+	if err := os.Chmod(cfg.socket, 0o666); err != nil {
+		return nil, err
 	}
-	agents := &http.Server{
-		Handler: srv.Handler(false, func(r *http.Request) (spacecat.Viewer, error) {
-			name, _ := r.Context().Value(peerKey{}).(string)
-			if name == "" {
-				return spacecat.Viewer{}, errors.New("cannot tell which user is calling")
-			}
-			return spacecat.Viewer{Name: name, Agent: true}, nil
-		}),
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			creds, err := peercred.Get(c)
-			if err != nil {
-				return ctx
-			}
-			uid, ok := creds.UserID()
-			if !ok {
-				return ctx
-			}
-			u, err := user.LookupId(uid)
-			if err != nil {
-				return ctx
-			}
-			return context.WithValue(ctx, peerKey{}, u.Username)
-		},
-	}
-	go func() { errc <- agents.Serve(ln) }()
-	log.Printf("agents: %s", socket)
+	go func() { errc <- srv.ServeSocket(ln) }()
+	log.Printf("agents: %s", cfg.socket)
 
-	for _, d := range dev {
+	svc := &service{}
+	for _, d := range cfg.dev {
 		addr, name, ok := strings.Cut(d, "=")
 		if !ok {
-			return fmt.Errorf("-dev wants ADDR=USER, got %q", d)
+			return nil, fmt.Errorf("-dev wants ADDR=USER, got %q", d)
 		}
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return nil, err
+		}
+		doors = append(doors, ln)
+		svc.dev = append(svc.dev, ln.Addr().String())
 		h := srv.Handler(true, func(*http.Request) (spacecat.Viewer, error) { return spacecat.Viewer{Name: name}, nil })
-		go func() { errc <- http.ListenAndServe(addr, h) }()
-		log.Printf("dev: http://%s as %s", addr, name)
+		go func() { errc <- http.Serve(ln, h) }()
+		log.Printf("dev: http://%s as %s", ln.Addr(), name)
 	}
 
-	if tailnet {
-		go func() { errc <- serveTailnet(ctx, filepath.Join(dir, "tsnet"), srv, &base) }()
+	if cfg.tailnet {
+		go func() { errc <- serveTailnet(ctx, filepath.Join(cfg.dir, "tsnet"), srv, &base) }()
 	}
-	select {
-	case <-ctx.Done():
-		return nil
-	case err := <-errc:
-		return err
+	svc.wait = func() error {
+		defer closeAll()
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-errc:
+			return err
+		}
 	}
+	return svc, nil
+}
+
+// tailnetViewer says who a tailnet connection is: a person, never a tagged
+// device, and the UNIX user their login is linked to when it is.
+func tailnetViewer(ctx context.Context, srv *spacecat.Server, who *apitype.WhoIsResponse) (spacecat.Viewer, error) {
+	if who.Node == nil || who.UserProfile == nil || who.UserProfile.LoginName == "" || who.Node.IsTagged() {
+		return spacecat.Viewer{}, errors.New("only devices signed in as a person can open shared pages")
+	}
+	return srv.Resolve(ctx, who.UserProfile.LoginName)
 }
 
 // serveTailnet runs the browsers' door: a tsnet node, with every request
@@ -155,10 +173,7 @@ func serveTailnet(ctx context.Context, dir string, srv *spacecat.Server, base *a
 		if err != nil {
 			return spacecat.Viewer{}, err
 		}
-		if who.Node == nil || who.UserProfile == nil || who.Node.IsTagged() {
-			return spacecat.Viewer{}, errors.New("only devices signed in as a person can open shared pages")
-		}
-		return srv.Resolve(r.Context(), who.UserProfile.LoginName)
+		return tailnetViewer(r.Context(), srv, who)
 	})
 	errc := make(chan error, 1)
 	var listening bool

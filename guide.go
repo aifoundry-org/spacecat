@@ -3,7 +3,7 @@ package spacecat
 import (
 	"embed"
 	"fmt"
-	"os"
+	"io"
 	"strings"
 )
 
@@ -13,7 +13,7 @@ import (
 //go:embed guide/*.md
 var guideFS embed.FS
 
-func printGuide(args []string) error {
+func printGuide(out io.Writer, args []string) error {
 	topic := "index"
 	if len(args) > 0 {
 		topic = args[0]
@@ -29,6 +29,6 @@ func printGuide(args []string) error {
 		}
 		return fmt.Errorf("no guide %q; topics: %s", topic, strings.Join(names, ", "))
 	}
-	_, err = os.Stdout.Write(data)
+	_, err = out.Write(data)
 	return err
 }

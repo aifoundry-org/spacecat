@@ -214,6 +214,7 @@ function render() {
   if (shown !== S.shown) {
     S.shown = shown;
     S.frameReady = false;
+    delete frame.dataset.ready;
     if (version) frame.src = `/c/@${S.art.owner}/${S.art.slug}/${version}/${location.hash}`;
   }
   renderBar(); renderRail(); renderOverlay(); pushState();
@@ -231,7 +232,8 @@ function pushState() {
 window.addEventListener("message", (e) => {
   if (!frame || e.source !== frame.contentWindow || !e.data?.shelleyShare) return;
   const m = e.data;
-  if (m.type === "ready") { S.frameReady = true; pushState(); }
+  if (m.type === "ready") { S.frameReady = true; frame.dataset.ready = ""; pushState(); }
+  if (m.type === "selection") frame.toggleAttribute("data-selection", m.on); // the reader has words selected, and is offered to quote them
   if (m.type === "toggle-pin") setPin(!S.pin);
   if (m.type === "escape") { if (pop) closePop(); else setPin(false); }
   if (m.type === "open-thread") { S.rail = true; S.focus = m.id; render(); }

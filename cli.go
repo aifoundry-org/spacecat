@@ -56,24 +56,37 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   whoami
 `
 
-// RunCLI implements `spacecat`. It exits the process on failure.
-func RunCLI(args []string) {
+// ErrUsage is a command the CLI does not have, or one called wrongly.
+var ErrUsage = errors.New("unknown command; run `spacecat help`")
+
+// Main runs the spacecat command against the host's service and returns
+// the process's exit code.
+func Main(args []string) int {
+	err := Run(context.Background(), NewClient(), args, os.Stdin, os.Stdout, os.Stderr)
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, ErrUsage):
+		return 2
+	}
+	fmt.Fprintln(os.Stderr, "spacecat:", err)
+	return 1
+}
+
+// Run executes one command: results go to out, notes and usage to errw.
+func Run(ctx context.Context, c *Client, args []string, in io.Reader, out, errw io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(os.Stderr, cliUsage)
-		os.Exit(2)
+		fmt.Fprint(errw, cliUsage)
+		return ErrUsage
 	}
 	if args[0] == "guide" {
-		if err := printGuide(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "spacecat:", err)
-			os.Exit(1)
-		}
-		return
+		return printGuide(out, args[1:])
 	}
-	if err := runCLI(context.Background(), NewClient(), args[0], args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "spacecat:", err)
-		os.Exit(1)
-	}
+	return runCLI(ctx, c, args[0], args[1:], in, out, errw)
 }
+
+// flagError carries a bad flag out of a command's parse.
+type flagError struct{ error }
 
 // page turns what the user typed into the API path of an artifact.
 func page(ref, me string) (string, error) {
@@ -107,7 +120,16 @@ func titleOf(name string, data []byte) string {
 	return ""
 }
 
-func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
+func runCLI(ctx context.Context, c *Client, cmd string, args []string, stdin io.Reader, stdout, stderr io.Writer) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			fe, ok := r.(flagError)
+			if !ok {
+				panic(r)
+			}
+			err = fe.error
+		}
+	}()
 	var me struct {
 		Name    string `json:"name"`
 		BaseURL string `json:"base_url"`
@@ -115,12 +137,15 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	if err := c.Do(ctx, "GET", "/api/me", nil, &me); err != nil {
 		return err
 	}
-	fl := flag.NewFlagSet("share "+cmd, flag.ExitOnError)
+	fl := flag.NewFlagSet("spacecat "+cmd, flag.ContinueOnError)
+	fl.SetOutput(stderr)
 	// parse accepts flags before and after the positional arguments.
 	parse := func() []string {
 		var pos []string
 		for {
-			fl.Parse(args)
+			if err := fl.Parse(args); err != nil {
+				panic(flagError{err})
+			}
 			if fl.NArg() == 0 {
 				return pos
 			}
@@ -134,12 +159,15 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		return nil
 	}
 	printArtifact := func(a artifactJSON) {
-		fmt.Printf("%s\n  @%s/%s · version %d · %s · you: %s\n", a.URL, a.Owner, a.Slug, a.Version, audience(a), a.Role)
+		if a.URL != "" {
+			fmt.Fprintln(stdout, a.URL)
+		}
+		fmt.Fprintf(stdout, "  @%s/%s · version %d · %s · you: %s\n", a.Owner, a.Slug, a.Version, audience(a), a.Role)
 	}
 
 	switch cmd {
 	case "whoami":
-		fmt.Printf("@%s\nbrowsers: %s\n", me.Name, me.BaseURL)
+		fmt.Fprintf(stdout, "@%s\nbrowsers: %s\n", me.Name, me.BaseURL)
 		return nil
 
 	case "link":
@@ -147,7 +175,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err := c.Do(ctx, "POST", "/api/link", nil, &out); err != nil {
 			return err
 		}
-		fmt.Printf("Open this in your browser within 10 minutes. It ties the tailnet login\nyou are signed in with there to @%s on this machine:\n\n  %s\n", me.Name, out.URL)
+		fmt.Fprintf(stdout, "Open this in your browser within 10 minutes. It ties the tailnet login\nyou are signed in with there to @%s on this machine:\n\n  %s\n", me.Name, out.URL)
 		return nil
 
 	case "list":
@@ -156,7 +184,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			return err
 		}
 		for _, a := range list {
-			fmt.Printf("@%s/%s\t%s\tv%d\t%s\tyou: %s\t%d open comments\n", a.Owner, a.Slug, a.Title, a.Version, audience(a), a.Role, a.Comments)
+			fmt.Fprintf(stdout, "@%s/%s\t%s\tv%d\t%s\tyou: %s\t%d open comments\n", a.Owner, a.Slug, a.Title, a.Version, audience(a), a.Role, a.Comments)
 		}
 		return nil
 
@@ -237,24 +265,33 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			}
 		}
 		if *everyone {
-			if err := c.Do(ctx, "PATCH", path, map[string]string{"access": "everyone"}, &a); err != nil {
+			if err := c.Do(ctx, "PATCH", path, map[string]string{"access": "everyone"}, nil); err != nil {
 				return err
 			}
 		}
+		if *with != "" || *everyone {
+			// What is printed names who can open it now; the warnings came with the publish.
+			warnings := a.Warnings
+			if err := c.Do(ctx, "GET", path, nil, &a); err != nil {
+				return err
+			}
+			a.Warnings = warnings
+		}
 		if req.Draft {
-			fmt.Printf("Saved a draft of “%s” (%s). It is not published: a person reviews and publishes it at\n", a.Title, a.Draft.Changed)
+			fmt.Fprintf(stdout, "Saved a draft of “%s” (%s). It is not published: a person reviews and publishes it at\n%s?draft\n", a.Title, a.Draft.Changed, a.URL)
+			a.URL = ""
 		} else {
-			fmt.Printf("Published version %d of “%s”\n", a.Version, a.Title)
+			fmt.Fprintf(stdout, "Published version %d of “%s”\n", a.Version, a.Title)
 		}
 		printArtifact(a)
 		for _, w := range a.Warnings {
-			fmt.Println("  ! " + w)
+			fmt.Fprintln(stdout, "  ! "+w)
 		}
 		if len(a.Warnings) > 0 {
-			fmt.Println("Fix these and publish again before you show the page.")
+			fmt.Fprintln(stdout, "Fix these and publish again before you show the page.")
 		}
 		if a.Access == "restricted" && *with == "" && a.Version == 1 {
-			fmt.Println("Only you can open it. Share with: spacecat grant " + a.Slug + " USER")
+			fmt.Fprintln(stdout, "Only you can open it. Share with: spacecat grant "+a.Slug+" USER")
 		}
 		return nil
 
@@ -283,7 +320,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err := c.Do(ctx, "POST", path+"/status", map[string]string{"text": pos[1]}, &out); err != nil {
 			return err
 		}
-		fmt.Printf("%s\n  %d tab(s) watching\n", a.URL, out.Viewers)
+		fmt.Fprintf(stdout, "%s\n  %d tab(s) watching\n", a.URL, out.Viewers)
 		return nil
 
 	case "read":
@@ -319,7 +356,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if err != nil {
 				return err
 			}
-			_, err = os.Stdout.Write(data)
+			_, err = stdout.Write(data)
 			return err
 		}
 		for _, f := range v.Files {
@@ -334,9 +371,9 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if err := os.WriteFile(dst, data, 0o644); err != nil {
 				return err
 			}
-			fmt.Println(dst)
+			fmt.Fprintln(stdout, dst)
 		}
-		fmt.Fprintf(os.Stderr, "version %d by @%s\n", v.Number, v.Author)
+		fmt.Fprintf(stderr, "version %d by @%s\n", v.Number, v.Author)
 		return nil
 
 	case "versions":
@@ -357,7 +394,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if v.Agent {
 				by += " (Shelley)"
 			}
-			fmt.Printf("v%d\t%s\t%s\t%s\n", v.Number, v.CreatedAt.Local().Format(time.DateTime), by, v.Message)
+			fmt.Fprintf(stdout, "v%d\t%s\t%s\t%s\n", v.Number, v.CreatedAt.Local().Format(time.DateTime), by, v.Message)
 		}
 		return nil
 
@@ -375,7 +412,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err := c.Do(ctx, "POST", path+"/restore", map[string]int64{"version": n}, &out); err != nil {
 			return err
 		}
-		fmt.Printf("Version %d is now the newest, as version %d.\n", n, out.Version)
+		fmt.Fprintf(stdout, "Version %d is now the newest, as version %d.\n", n, out.Version)
 		return nil
 
 	case "grant", "revoke", "access", "delete", "resolve":
@@ -397,12 +434,12 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if err := c.Do(ctx, "PUT", path+"/grants", map[string]string{"principal": pos[1], "role": role}, &a); err != nil {
 				return err
 			}
-			fmt.Printf("%s can now %s it: %s\n", pos[1], role, a.URL)
+			fmt.Fprintf(stdout, "%s can now %s it: %s\n", pos[1], role, a.URL)
 		case cmd == "revoke" && len(pos) == 2:
 			if err := c.Do(ctx, "DELETE", path+"/grants/"+url.PathEscape(strings.TrimPrefix(pos[1], "@")), nil, nil); err != nil {
 				return err
 			}
-			fmt.Printf("%s can no longer open it.\n", pos[1])
+			fmt.Fprintf(stdout, "%s can no longer open it.\n", pos[1])
 		case cmd == "access" && len(pos) == 2:
 			if err := c.Do(ctx, "PATCH", path, map[string]string{"access": pos[1]}, &a); err != nil {
 				return err
@@ -412,15 +449,15 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if err := c.Do(ctx, "DELETE", path, nil, nil); err != nil {
 				return err
 			}
-			fmt.Println("Deleted.")
+			fmt.Fprintln(stdout, "Deleted.")
 		case cmd == "resolve" && len(pos) == 2:
 			if err := c.Do(ctx, "PATCH", path+"/comments/"+pos[1], map[string]bool{"resolved": true}, nil); err != nil {
 				return err
 			}
-			fmt.Println("Resolved.")
+			fmt.Fprintln(stdout, "Resolved.")
 		default:
-			fmt.Fprint(os.Stderr, cliUsage)
-			os.Exit(2)
+			fmt.Fprint(stderr, cliUsage)
+			return ErrUsage
 		}
 		return nil
 
@@ -439,45 +476,45 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err := c.Do(ctx, "GET", path+"/comments", nil, &threads); err != nil {
 			return err
 		}
+		if !*all {
+			threads = slices.DeleteFunc(threads, func(t commentJSON) bool { return t.Resolved })
+		}
 		if *asJSON {
-			return json.NewEncoder(os.Stdout).Encode(threads)
+			return json.NewEncoder(stdout).Encode(threads)
 		}
 		line := func(indent string, c commentJSON) {
 			who := "@" + c.Author
 			if c.Agent {
 				who += " (Shelley)"
 			}
-			fmt.Printf("%s#%d %s, %s: %s\n", indent, c.ID, who, c.CreatedAt.Local().Format(time.DateTime), c.Body)
+			fmt.Fprintf(stdout, "%s#%d %s, %s: %s\n", indent, c.ID, who, c.CreatedAt.Local().Format(time.DateTime), c.Body)
 			for _, r := range c.Reactions {
-				fmt.Printf("%s   %s %s\n", indent, r.Emoji, strings.Join(r.By, ", "))
+				fmt.Fprintf(stdout, "%s   %s %s\n", indent, r.Emoji, strings.Join(r.By, ", "))
 			}
 		}
 		shown := 0
 		for _, t := range threads {
-			if t.Resolved && !*all {
-				continue
-			}
 			shown++
 			switch {
 			case t.Quote != "":
-				fmt.Printf("on “%s” (block %s, version %d)", t.Quote, t.Block, t.Version)
+				fmt.Fprintf(stdout, "on “%s” (block %s, version %d)", t.Quote, t.Block, t.Version)
 			case t.Block != "":
-				fmt.Printf("on block %s: “%s” (version %d)", t.Block, t.BlockText, t.Version)
+				fmt.Fprintf(stdout, "on block %s: “%s” (version %d)", t.Block, t.BlockText, t.Version)
 			default:
-				fmt.Print("on the whole page")
+				fmt.Fprint(stdout, "on the whole page")
 			}
 			if t.Resolved {
-				fmt.Print(" [resolved]")
+				fmt.Fprint(stdout, " [resolved]")
 			}
-			fmt.Println()
+			fmt.Fprintln(stdout)
 			line("  ", t)
 			for _, r := range t.Replies {
 				line("    ", r)
 			}
-			fmt.Println()
+			fmt.Fprintln(stdout)
 		}
 		if shown == 0 {
-			fmt.Println("No open comments.")
+			fmt.Fprintln(stdout, "No open comments.")
 		}
 		return nil
 
@@ -510,7 +547,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err := c.Do(ctx, "POST", path+"/comments", body, &out); err != nil {
 			return err
 		}
-		fmt.Printf("Posted as #%d.\n", out.ID)
+		fmt.Fprintf(stdout, "Posted as #%d.\n", out.ID)
 		return nil
 
 	case "records":
@@ -529,13 +566,13 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			return err
 		}
 		if *asJSON {
-			return json.NewEncoder(os.Stdout).Encode(records)
+			return json.NewEncoder(stdout).Encode(records)
 		}
 		for _, r := range records {
-			fmt.Printf("#%d %s @%s, %s: %s\n", r.ID, r.Collection, r.Author, r.UpdatedAt.Local().Format(time.DateTime), r.Data)
+			fmt.Fprintf(stdout, "#%d %s @%s, %s: %s\n", r.ID, r.Collection, r.Author, r.UpdatedAt.Local().Format(time.DateTime), r.Data)
 		}
 		if len(records) == 0 {
-			fmt.Println("No records.")
+			fmt.Fprintln(stdout, "No records.")
 		}
 		return nil
 
@@ -563,7 +600,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		if err := c.Do(ctx, "POST", path+"/records", map[string]any{"collection": pos[2], "data": data}, &r); err != nil {
 			return err
 		}
-		fmt.Printf("#%d %s\n", r.ID, r.Data)
+		fmt.Fprintf(stdout, "#%d %s\n", r.ID, r.Data)
 		return nil
 
 	case "notices":
@@ -577,13 +614,13 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			return err
 		}
 		for _, n := range notices {
-			fmt.Printf("%s  %s\n  %s\n", n.CreatedAt.Local().Format(time.DateTime), n.Text(), n.URL)
+			fmt.Fprintf(stdout, "%s  %s\n  %s\n", n.CreatedAt.Local().Format(time.DateTime), n.Text(), n.URL)
 			if n.Kind == "comment" || n.Kind == "reply" || n.Kind == "mention" || n.Kind == "failed" {
-				fmt.Printf("  %s\n", n.Body)
+				fmt.Fprintf(stdout, "  %s\n", n.Body)
 			}
 		}
 		if len(notices) == 0 {
-			fmt.Println("Nothing new.")
+			fmt.Fprintln(stdout, "Nothing new.")
 		}
 		return nil
 
@@ -600,10 +637,10 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			}
 			for _, l := range looks {
 				first, _, _ := strings.Cut(strings.TrimSpace(strings.TrimLeft(l.Body, "# ")), "\n")
-				fmt.Printf("@%s/%s\t%s\n", l.Owner, l.Name, first)
+				fmt.Fprintf(stdout, "@%s/%s\t%s\n", l.Owner, l.Name, first)
 			}
 			if len(looks) == 0 {
-				fmt.Println("No looks saved. `spacecat guide looks` says how to write one.")
+				fmt.Fprintln(stdout, "No looks saved. `spacecat guide looks` says how to write one.")
 			}
 			return nil
 		case "show":
@@ -618,7 +655,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if err := c.Do(ctx, "GET", "/api/looks/"+url.PathEscape(owner)+"/"+url.PathEscape(name), nil, &l); err != nil {
 				return err
 			}
-			fmt.Println(strings.TrimSpace(l.Body))
+			fmt.Fprintln(stdout, strings.TrimSpace(l.Body))
 			return nil
 		case "save":
 			if err := need(pos, 3, "save NAME FILE"); err != nil {
@@ -627,7 +664,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			var data []byte
 			var err error
 			if pos[2] == "-" {
-				data, err = io.ReadAll(os.Stdin)
+				data, err = io.ReadAll(stdin)
 			} else {
 				data, err = os.ReadFile(pos[2])
 			}
@@ -637,7 +674,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			if err := c.Do(ctx, "PUT", "/api/looks/"+url.PathEscape(pos[1]), map[string]string{"body": string(data)}, nil); err != nil {
 				return err
 			}
-			fmt.Printf("Saved @%s/%s. Every user of this machine can read it.\n", me.Name, pos[1])
+			fmt.Fprintf(stdout, "Saved @%s/%s. Every user of this machine can read it.\n", me.Name, pos[1])
 			return nil
 		case "delete":
 			if err := need(pos, 2, "delete NAME"); err != nil {
@@ -647,9 +684,8 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 		}
 		return fmt.Errorf("usage: spacecat look list|show|save|delete")
 	}
-	fmt.Fprint(os.Stderr, cliUsage)
-	os.Exit(2)
-	return nil
+	fmt.Fprint(stderr, cliUsage)
+	return ErrUsage
 }
 
 // audience says who can open a page.

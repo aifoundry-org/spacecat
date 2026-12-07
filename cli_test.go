@@ -1,0 +1,403 @@
+package spacecat
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// sock is a service listening on a real Unix socket, with the test process
+// as the one user that can call it.
+type sock struct {
+	*world
+	c  *Client
+	me string // the UNIX user running the tests
+}
+
+func newSock(t *testing.T) *sock {
+	t.Helper()
+	w := newWorld(t)
+	path := filepath.Join(t.TempDir(), "s.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go w.srv.ServeSocket(ln)
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &sock{w, Dial(path), u.Username}
+}
+
+// run executes one command as the test's user and returns what it printed.
+func (s *sock) run(args ...string) (string, error) {
+	return s.runIn("", args...)
+}
+
+func (s *sock) runIn(stdin string, args ...string) (string, error) {
+	var out, errw bytes.Buffer
+	err := Run(context.Background(), s.c, args, strings.NewReader(stdin), &out, &errw)
+	return out.String(), err
+}
+
+// ok is run for a command that must succeed.
+func (s *sock) ok(args ...string) string {
+	s.t.Helper()
+	out, err := s.run(args...)
+	if err != nil {
+		s.t.Fatalf("spacecat %s: %v", strings.Join(args, " "), err)
+	}
+	return out
+}
+
+// fails is run for a command that must be refused; it returns the refusal.
+func (s *sock) fails(args ...string) string {
+	s.t.Helper()
+	out, err := s.run(args...)
+	if err == nil {
+		s.t.Fatalf("spacecat %s: succeeded with %q", strings.Join(args, " "), out)
+	}
+	return err.Error()
+}
+
+func (s *sock) file(name, content string) string {
+	s.t.Helper()
+	p := filepath.Join(s.t.TempDir(), name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+	return p
+}
+
+func has(t *testing.T, got string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(got, w) {
+			t.Fatalf("no %q in:\n%s", w, got)
+		}
+	}
+}
+
+const goodPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width">
+<meta name="description" content="What the plan is."><title>The plan</title></head><body><h1>The plan</h1><p>Ship it.</p></body></html>`
+
+// Whoever connects to the socket is the user the kernel says owns the
+// connecting process; nothing in the request can claim otherwise.
+func TestSocketIdentity(t *testing.T) {
+	s := newSock(t)
+	has(t, s.ok("whoami"), "@"+s.me+"\n", "browsers: https://share.test")
+
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", s.c.socket)
+	}}}
+	req, _ := http.NewRequest("GET", "http://x/api/me", nil)
+	for _, h := range []string{"X-User", "X-Forwarded-User", "Tailscale-User-Login", "Authorization"} {
+		req.Header.Set(h, "root")
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var me struct {
+		Name  string
+		Agent bool
+	}
+	json.NewDecoder(res.Body).Decode(&me)
+	if me.Name != s.me || !me.Agent {
+		t.Fatalf("caller is %+v, want agent %s", me, s.me)
+	}
+}
+
+func TestClientErrors(t *testing.T) {
+	c := Dial(filepath.Join(t.TempDir(), "none.sock"))
+	err := c.Do(context.Background(), "GET", "/api/me", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "not reachable") || !strings.Contains(err.Error(), "none.sock") {
+		t.Fatalf("got %v", err)
+	}
+	s := newSock(t)
+	err = s.c.Do(context.Background(), "GET", "/api/a/"+s.me+"/nope", nil, nil)
+	var e *Error
+	if !errors.As(err, &e) || e.Code != "not_found" || e.Error() == "" {
+		t.Fatalf("got %v", err)
+	}
+	t.Setenv("SPACECAT_SOCKET", "/somewhere/else.sock")
+	if SocketPath() != "/somewhere/else.sock" {
+		t.Fatal(SocketPath())
+	}
+	t.Setenv("SPACECAT_SOCKET", "")
+	if SocketPath() != DefaultSocket {
+		t.Fatal(SocketPath())
+	}
+}
+
+func TestCLIUsage(t *testing.T) {
+	s := newSock(t)
+	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"frobnicate"}, {"grant"}, {"look"}, {"look", "paint"}, {"record", "add"}} {
+		var out, errw bytes.Buffer
+		err := Run(context.Background(), s.c, args, strings.NewReader(""), &out, &errw)
+		if err == nil {
+			t.Errorf("%v: no error", args)
+		}
+		if errors.Is(err, ErrUsage) && !strings.Contains(errw.String(), "publish FILE|DIR") {
+			t.Errorf("%v: usage not printed: %q", args, errw.String())
+		}
+	}
+	has(t, s.fails("publish"), "usage: spacecat publish")
+	has(t, s.fails("publish", "-nonsense", "x"), "nonsense")
+	has(t, s.fails("reply", "p", "x", "text"), "bad comment id")
+	has(t, s.fails("comments", "a/b/c"), "is not a page")
+	has(t, s.fails("record", "add", "p", "c", "novalue"), "KEY=VALUE")
+}
+
+func TestCLIGuide(t *testing.T) {
+	// The guide needs no service.
+	c := Dial(filepath.Join(t.TempDir(), "none.sock"))
+	var out bytes.Buffer
+	if err := Run(context.Background(), c, []string{"guide"}, nil, &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	has(t, out.String(), "spacecat guide …", "`design`")
+	out.Reset()
+	if err := Run(context.Background(), c, []string{"guide", "design"}, nil, &out, &out); err != nil || out.Len() < 1000 {
+		t.Fatal(err, out.Len())
+	}
+	err := Run(context.Background(), c, []string{"guide", "nope"}, nil, &out, &out)
+	if err == nil || !strings.Contains(err.Error(), "topics: ") || !strings.Contains(err.Error(), "design") {
+		t.Fatal(err)
+	}
+}
+
+func TestCLIPublishReadVersions(t *testing.T) {
+	s := newSock(t)
+	f := s.file("plan.html", goodPage)
+	out := s.ok("publish", f)
+	has(t, out, "Published version 1 of “The plan”", "https://share.test/@"+s.me+"/plan", "private to @"+s.me, "Only you can open it")
+	if strings.Contains(out, "  ! ") {
+		t.Fatalf("warnings on a good page:\n%s", out)
+	}
+	has(t, s.fails("publish", f), "same")
+	if got := s.ok("read", "plan"); got != goodPage {
+		t.Fatalf("read back %q", got)
+	}
+
+	os.WriteFile(f, []byte(strings.Replace(goodPage, "Ship it.", "Ship it twice.", 1)), 0o644)
+	has(t, s.ok("publish", f, "-m", "Twice"), "Published version 2")
+	vs := s.ok("versions", "plan")
+	if lines := strings.Split(strings.TrimSpace(vs), "\n"); len(lines) != 2 || !strings.HasPrefix(lines[0], "v2\t") || !strings.HasPrefix(lines[1], "v1\t") {
+		t.Fatalf("versions:\n%s", vs)
+	}
+	has(t, vs, "Twice", "@"+s.me)
+	has(t, s.ok("read", "plan", "-version", "1"), "Ship it.<")
+	has(t, s.fails("read", "plan", "-version", "9"), "no version 9; the latest is 2")
+	has(t, s.ok("read", "https://share.test/@"+s.me+"/plan"), "Ship it twice.")
+
+	has(t, s.ok("restore", "plan", "1"), "Version 1 is now the newest, as version 3.")
+	has(t, s.ok("read", "@"+s.me+"/plan"), "Ship it.<")
+	has(t, s.fails("restore", "plan", "x"), "version")
+
+	has(t, s.ok("list"), "@"+s.me+"/plan\tThe plan\tv3\t", "you: owner", "0 open comments")
+
+	// A page with things to improve says so.
+	out = s.ok("publish", s.file("bare.html", "<p>hi</p>"))
+	has(t, out, "  ! ", "Fix these and publish again")
+
+	// A draft is saved and not published.
+	os.WriteFile(f, []byte(strings.Replace(goodPage, "Ship it.", "Maybe ship it.", 1)), 0o644)
+	has(t, s.ok("publish", f, "-draft"), "Saved a draft of “The plan”", "not published", "?draft")
+	has(t, s.ok("read", "plan"), "Ship it.<")
+}
+
+func TestCLIPublishFolder(t *testing.T) {
+	s := newSock(t)
+	dir := filepath.Dir(s.file("site/index.html", strings.Replace(goodPage, "</body>", `<a href="more.html">more</a><img src="img/a.svg"></body>`, 1)))
+	for name, content := range map[string]string{"more.html": goodPage, "img/a.svg": "<svg/>", ".git/config": "secret", ".env": "KEY=1"} {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(content), 0o644)
+	}
+	has(t, s.ok("publish", dir, "-slug", "site", "-title", "A site", "-description", "Two pages.", "-with", "bob,carol:edit"),
+		"Published version 1 of “A site”", "shared with")
+	out := filepath.Join(t.TempDir(), "out")
+	got := s.ok("read", "site", "-o", out)
+	has(t, got, filepath.Join(out, "index.html"), filepath.Join(out, "more.html"), filepath.Join(out, "img", "a.svg"))
+	if strings.Contains(got, ".git") {
+		t.Fatalf("published a dot directory:\n%s", got)
+	}
+	if data, _ := os.ReadFile(filepath.Join(out, "img", "a.svg")); string(data) != "<svg/>" {
+		t.Fatalf("got %q", data)
+	}
+	var a artifactJSON
+	if res := s.call("carol", "GET", "/api/a/"+s.me+"/site", nil, &a); res.StatusCode != 200 || a.Role != "edit" {
+		t.Fatalf("carol: %d %q", res.StatusCode, a.Role)
+	}
+	has(t, s.fails("publish", filepath.Dir(s.file("empty/notes.txt", "x"))), "no .html or .md file")
+	has(t, s.fails("publish", filepath.Join(dir, "missing.html")), "no such file")
+
+	// -to publishes a new version of a page under another name; -everyone opens it.
+	has(t, s.ok("publish", s.file("other.md", "# Other\n\nText.\n"), "-to", "site", "-everyone"), "Published version 2", "open to everyone")
+	has(t, s.ok("read", "site"), "# Other")
+}
+
+func TestCLISharing(t *testing.T) {
+	s := newSock(t)
+	s.ok("publish", s.file("plan.html", goodPage))
+	page := "/api/a/" + s.me + "/plan"
+	if res := s.call("bob", "GET", page, nil, nil); res.StatusCode != 404 {
+		t.Fatalf("bob before the grant: %d", res.StatusCode)
+	}
+	has(t, s.ok("grant", "plan", "bob"), "bob can now view it")
+	has(t, s.ok("grant", "plan", "@carol", "edit"), "carol can now edit it")
+	has(t, s.fails("grant", "plan", "dave", "admin"), "view")
+	if res := s.call("bob", "GET", page, nil, nil); res.StatusCode != 200 {
+		t.Fatalf("bob after the grant: %d", res.StatusCode)
+	}
+	has(t, s.ok("revoke", "plan", "bob"), "bob can no longer open it")
+	if res := s.call("bob", "GET", page, nil, nil); res.StatusCode != 404 {
+		t.Fatalf("bob after the revoke: %d", res.StatusCode)
+	}
+	has(t, s.ok("access", "plan", "everyone"), "everyone")
+	if res := s.call("bob", "GET", page, nil, nil); res.StatusCode != 200 {
+		t.Fatalf("bob when open to everyone: %d", res.StatusCode)
+	}
+	has(t, s.ok("access", "plan", "restricted"), "shared with @carol")
+	has(t, s.fails("access", "plan", "public"), "restricted or everyone")
+	has(t, s.ok("delete", "plan"), "Deleted.")
+	has(t, s.fails("read", "plan"), "No such page")
+}
+
+func TestCLIComments(t *testing.T) {
+	s := newSock(t)
+	s.ok("publish", s.file("plan.html", goodPage))
+	has(t, s.ok("comments", "plan"), "No open comments.")
+	has(t, s.ok("comment", "plan", "Looks thin."), "Posted as #1.")
+	has(t, s.ok("comment", "plan", "-block", "p-1", "-quote", "Ship", "Really?"), "Posted as #2.")
+	has(t, s.ok("reply", "plan", "#1", "Agreed."), "Posted as #3.")
+	var c commentJSON
+	bob := Viewer{Name: "bob"}
+	s.call(s.me, "PUT", "/api/a/"+s.me+"/plan/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+	s.do(bob, true, map[string]string{"Sec-Fetch-Site": "same-origin"}, "POST", "/api/a/"+s.me+"/plan/comments/1/reactions", map[string]string{"emoji": "👍"}, nil)
+	s.do(bob, true, map[string]string{"Sec-Fetch-Site": "same-origin"}, "POST", "/api/a/"+s.me+"/plan/comments", map[string]any{"body": "From a person.", "block": "h1-1", "block_text": "The plan"}, &c)
+
+	out := s.ok("comments", "plan")
+	has(t, out, "on the whole page", "#1 ", "Looks thin.", "#3 ", "Agreed.", "👍 bob",
+		"on “Ship” (block p-1, version 1)", "Really?", "on block h1-1: “The plan” (version 1)", "@bob", "From a person.")
+	has(t, s.ok("resolve", "plan", "2"), "Resolved.")
+	if out = s.ok("comments", "plan"); strings.Contains(out, "Really?") {
+		t.Fatalf("resolved thread listed:\n%s", out)
+	}
+	has(t, s.ok("comments", "plan", "-all"), "Really?", "[resolved]")
+	var threads []commentJSON
+	if err := json.Unmarshal([]byte(s.ok("comments", "plan", "-json")), &threads); err != nil || len(threads) != 2 {
+		t.Fatalf("json: %v, %d threads", err, len(threads))
+	}
+	has(t, s.fails("reply", "plan", "99", "x"), "comment")
+}
+
+func TestCLIRecordsAndNotices(t *testing.T) {
+	s := newSock(t)
+	s.ok("publish", s.file("plan.html", goodPage), "-with", "bob")
+	has(t, s.ok("records", "plan"), "No records.")
+	has(t, s.ok("record", "add", "plan", "votes", "place=Thai", "coming=yes"), `#1 {"coming":"yes","place":"Thai"}`)
+	s.ok("record", "add", "plan", "notes", "text=hi")
+	has(t, s.ok("records", "plan"), "#1 votes @"+s.me, "#2 notes")
+	if out := s.ok("records", "plan", "-collection", "notes"); strings.Contains(out, "votes") {
+		t.Fatalf("collection not narrowed:\n%s", out)
+	}
+	var rs []Record
+	if err := json.Unmarshal([]byte(s.ok("records", "plan", "-json")), &rs); err != nil || len(rs) != 2 {
+		t.Fatalf("json: %v, %d", err, len(rs))
+	}
+	s.ok("record", "delete", "plan", "1")
+	if out := s.ok("records", "plan"); strings.Contains(out, "votes") {
+		t.Fatalf("record not deleted:\n%s", out)
+	}
+
+	// Its owner hears what their own agent saved through the page.
+	has(t, s.ok("notices"), "answered “The plan”")
+	s.ok("notices", "-clear")
+	has(t, s.ok("notices"), "Nothing new.")
+	s.do(Viewer{Name: "bob"}, true, map[string]string{"Sec-Fetch-Site": "same-origin"}, "POST", "/api/a/"+s.me+"/plan/comments", map[string]string{"body": "A question."}, nil)
+	has(t, s.ok("notices"), "@bob commented on “The plan”", "A question.", "https://share.test/@"+s.me+"/plan")
+	s.ok("notices", "-clear")
+	has(t, s.ok("notices"), "Nothing new.")
+}
+
+func TestCLILooks(t *testing.T) {
+	s := newSock(t)
+	has(t, s.ok("look", "list"), "No looks saved")
+	note := s.file("acme.md", "Navy and cream.\n\nSerif headings.\n")
+	has(t, s.ok("look", "save", "acme", note), "Saved @"+s.me+"/acme")
+	if out, err := s.runIn("Loud colours.\n", "look", "save", "loud", "-"); err != nil || !strings.Contains(out, "/loud") {
+		t.Fatal(out, err)
+	}
+	has(t, s.ok("look", "list"), "@"+s.me+"/acme\tNavy and cream.", "@"+s.me+"/loud\tLoud colours.")
+	if got := s.ok("look", "show", "acme"); got != "Navy and cream.\n\nSerif headings.\n" {
+		t.Fatalf("got %q", got)
+	}
+	has(t, s.ok("look", "show", "@"+s.me+"/loud"), "Loud colours.")
+	has(t, s.fails("look", "show", "nope"), "No such look")
+	has(t, s.fails("look", "save", "Bad Name", note), "name")
+	s.ok("look", "delete", "acme")
+	if out := s.ok("look", "list"); strings.Contains(out, "acme") {
+		t.Fatalf("look not deleted:\n%s", out)
+	}
+}
+
+func TestCLIWorkingAndLink(t *testing.T) {
+	s := newSock(t)
+	t.Setenv("SHELLEY_CONVERSATION_ID", "c123")
+	has(t, s.ok("working", "report", "Reading the notes", "-title", "Trip report"), "https://share.test/@"+s.me+"/report", "0 tab(s) watching")
+	var a struct {
+		Version      int
+		Title        string
+		Listening    bool
+		Conversation string `json:"conversation_id"`
+		Status       struct {
+			Text string
+			Done []string
+		}
+	}
+	s.call(s.me, "GET", "/api/a/"+s.me+"/report", nil, &a)
+	if a.Version != 0 || a.Title != "Trip report" || a.Status.Text != "Reading the notes" || a.Conversation != "c123" || !a.Listening {
+		t.Fatalf("got %+v", a)
+	}
+	s.ok("working", "report", "Drawing the chart")
+	s.call(s.me, "GET", "/api/a/"+s.me+"/report", nil, &a)
+	if a.Status.Text != "Drawing the chart" || strings.Join(a.Status.Done, "|") != "Reading the notes" {
+		t.Fatalf("status %+v", a.Status)
+	}
+	has(t, s.fails("read", "report"), "nothing is published there yet")
+	has(t, s.fails("working", "@bob/theirs", "x"), "No such page")
+
+	out := s.ok("link")
+	has(t, out, "https://share.test/link?code=", "@"+s.me)
+}
+
+// Main is the command as a process runs it: the host's socket, exit codes.
+func TestMain(t *testing.T) {
+	s := newSock(t)
+	t.Setenv("SPACECAT_SOCKET", s.c.socket)
+	if got := Main([]string{"whoami"}); got != 0 {
+		t.Fatalf("whoami exits %d", got)
+	}
+	if got := Main([]string{"frobnicate"}); got != 2 {
+		t.Fatalf("an unknown command exits %d", got)
+	}
+	if got := Main([]string{"read", "nope"}); got != 1 {
+		t.Fatalf("a refusal exits %d", got)
+	}
+}

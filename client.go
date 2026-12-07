@@ -24,13 +24,19 @@ func SocketPath() string {
 }
 
 // Client calls the service over its Unix socket, as the user running the process.
-type Client struct{ http *http.Client }
+type Client struct {
+	socket string
+	http   *http.Client
+}
 
-func NewClient() *Client {
-	path := SocketPath()
-	return &Client{http: &http.Client{Transport: &http.Transport{
+// NewClient is a client of the host's service.
+func NewClient() *Client { return Dial(SocketPath()) }
+
+// Dial is a client of the service listening on socket.
+func Dial(socket string) *Client {
+	return &Client{socket, &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
 	}}}
 }
@@ -69,7 +75,7 @@ func (c *Client) Raw(ctx context.Context, method, path string, in any) ([]byte, 
 	req.Header.Set(APIHeader, strconv.Itoa(APIVersion))
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("the share service is not reachable at %s: %w", SocketPath(), err)
+		return nil, fmt.Errorf("the share service is not reachable at %s: %w", c.socket, err)
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)

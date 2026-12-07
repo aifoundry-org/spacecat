@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs every test and fails when less of the code we wrote is covered than
+# the floor below. Raise the floor when coverage rises; never lower it.
+set -eu
+floor=82
+cd "$(dirname "$0")/.."
+go test -count=1 -coverpkg=.,./cmd/... -coverprofile=cover.out "$@" ./...
+got=$(go tool cover -func=cover.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
+echo "coverage: $got% (floor $floor%)"
+awk -v got="$got" -v floor="$floor" 'BEGIN { exit !(got >= floor) }' || {
+	echo "below the floor; the least covered:"
+	go tool cover -func=cover.out | sort -k3 -n | head -15
+	exit 1
+}

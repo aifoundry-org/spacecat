@@ -38,8 +38,9 @@ jobs:
             GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 go build -o "bin/spacecat-linux-$GOARCH" ./cmd/spacecat
           done
 
-      - name: Run Go tests
-        run: go run gotest.tools/gotestsum@v1.13.0 --rerun-fails=2 --packages=./... -- -v
+      # The viewer tests drive the Chrome the runner image ships.
+      - name: Run tests, check the coverage floor
+        run: scripts/cover -v
 
       - name: Build spacecat binary
         run: go build -o bin/spacecat ./cmd/spacecat
