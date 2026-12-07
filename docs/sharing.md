@@ -149,6 +149,7 @@ systemctl --user daemon-reload && systemctl --user enable --now spacecat-deliver
 | `~/.config/systemd/user/spacecat-deliver.service` | Keeps `spacecat deliver` running: it takes the user's inbox and posts each comment that asks `@shelley` into its conversation with `shelley client chat -c ID` |
 | `~/.config/shelley/hooks/end-of-turn` | Runs `spacecat turn-ended` when a conversation goes idle: its comments are marked dealt with. A turn that ended without words is looked up with `shelley client read`; if it ends in an error, the page says "Shelley could not answer" and why |
 | `~/.config/agents/skills/sharing/SKILL.md` | Teaches the agent `spacecat` |
+| `~/.config/agents/skills/presenting/SKILL.md` | How a presenter works, for a Shelley that has `/present` |
 
 - Nothing in the model's context keeps the loop going: the comment arrives
   as a message, mid-turn or not, and the agent only has to answer it.

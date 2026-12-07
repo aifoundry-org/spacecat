@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,8 +21,11 @@ import (
 // comments into conversations with the `shelley client` command, Shelley's
 // end-of-turn hook runs `turn-ended`, and `setup` installs both and the skill.
 
-//go:embed skill/SKILL.md
-var sharingSkill []byte
+// skills are what setup teaches the user's agents: sharing pages, and
+// presenting a conversation where Shelley has /present.
+//
+//go:embed skill/*/SKILL.md
+var skills embed.FS
 
 // shelleyCmd runs the shelley command and returns what it printed.
 func shelleyCmd(ctx context.Context, shelley string, args ...string) ([]byte, error) {
@@ -180,14 +183,21 @@ func setup(out io.Writer) error {
 	if err == nil && !strings.Contains(string(theirs), line) {
 		return fmt.Errorf("%s exists and is not ours; add this line to it, fed the hook's stdin, and run setup again:\n  %s", hook, line)
 	}
-	files := []struct {
+	type file struct {
 		path    string
 		content string
 		mode    os.FileMode
-	}{
+	}
+	files := []file{
 		{hook, "#!/bin/sh\n# Tells spacecat that a turn ended, so pages show comments as dealt with.\nexec " + line + "\n", 0o755},
-		{filepath.Join(home, ".config/agents/skills/sharing/SKILL.md"), string(sharingSkill), 0o644},
 		{filepath.Join(home, ".config/systemd/user/spacecat-deliver.service"), fmt.Sprintf(deliverUnit, self), 0o644},
+	}
+	for _, name := range []string{"sharing", "presenting"} {
+		text, err := skills.ReadFile("skill/" + name + "/SKILL.md")
+		if err != nil {
+			return err
+		}
+		files = append(files, file{filepath.Join(home, ".config/agents/skills", name, "SKILL.md"), string(text), 0o644})
 	}
 	for _, f := range files {
 		// A hook that runs ours already is the user's to keep.
