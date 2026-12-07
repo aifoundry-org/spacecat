@@ -272,8 +272,17 @@ func TestCLISetup(t *testing.T) {
 	has(t, read(".config/agents/skills/sharing/SKILL.md"), "name: sharing", "spacecat publish", "<share_comment>")
 	has(t, read(".config/systemd/user/spacecat-deliver.service"), " deliver", "Restart=always", "WantedBy=default.target")
 
-	// Again changes nothing; someone else's hook is never overwritten.
+	// Again changes nothing; a hook of the user's that runs ours is theirs
+	// to keep; someone else's hook is never overwritten.
 	s.ok("setup")
+	theirs := "#!/bin/sh\necho mine\n" + strings.TrimPrefix(read(hook), "#!/bin/sh\n")
+	if err := os.WriteFile(filepath.Join(home, hook), []byte(theirs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.ok("setup")
+	if read(hook) != theirs {
+		t.Fatal("setup rewrote a hook that already runs turn-ended")
+	}
 	if err := os.WriteFile(filepath.Join(home, hook), []byte("#!/bin/sh\necho mine\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

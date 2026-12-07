@@ -176,7 +176,8 @@ func setup(out io.Writer) error {
 	}
 	line := self + " turn-ended"
 	hook := filepath.Join(home, ".config/shelley/hooks/end-of-turn")
-	if old, err := os.ReadFile(hook); err == nil && !strings.Contains(string(old), line) {
+	theirs, err := os.ReadFile(hook)
+	if err == nil && !strings.Contains(string(theirs), line) {
 		return fmt.Errorf("%s exists and is not ours; add this line to it, fed the hook's stdin, and run setup again:\n  %s", hook, line)
 	}
 	files := []struct {
@@ -189,7 +190,8 @@ func setup(out io.Writer) error {
 		{filepath.Join(home, ".config/systemd/user/spacecat-deliver.service"), fmt.Sprintf(deliverUnit, self), 0o644},
 	}
 	for _, f := range files {
-		if old, err := os.ReadFile(f.path); err == nil && string(old) == f.content {
+		// A hook that runs ours already is the user's to keep.
+		if old, err := os.ReadFile(f.path); err == nil && (string(old) == f.content || f.path == hook) {
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
