@@ -4,6 +4,7 @@ package spacecattest
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -12,28 +13,48 @@ import (
 	"github.com/aifoundry-org/spacecat"
 )
 
-// Start runs a service with empty state until the test ends and returns its
-// socket. Whoever connects is taken to be the agent of user.
-func Start(t testing.TB, user string) (socket string) {
+// Service is a running service.
+type Service struct {
+	// Socket is where the agent of the user Start named connects.
+	Socket string
+	t      testing.TB
+	dir    string
+	srv    *spacecat.Server
+	doors  int
+}
+
+// Start runs a service with empty state until the test ends. Whoever
+// connects to its Socket is taken to be the agent of user.
+func Start(t testing.TB, user string) *Service {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := spacecat.OpenStore(context.Background(), filepath.Join(dir, "state"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket = filepath.Join(dir, "s.sock")
+	t.Cleanup(func() { store.Close() })
+	s := &Service{t: t, dir: dir, srv: spacecat.NewServer(store, func() string { return "https://share.test" })}
+	s.Socket = s.door(spacecat.Viewer{Name: user, Agent: true})
+	return s
+}
+
+// Person is a socket through which whoever connects is the person name,
+// acting as they would in the viewer.
+func (s *Service) Person(name string) (socket string) {
+	s.t.Helper()
+	return s.door(spacecat.Viewer{Name: name})
+}
+
+func (s *Service) door(v spacecat.Viewer) string {
+	s.t.Helper()
+	s.doors++
+	socket := filepath.Join(s.dir, fmt.Sprintf("%d.sock", s.doors))
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
-	srv := spacecat.NewServer(store, func() string { return "https://share.test" })
-	hs := &http.Server{Handler: srv.Handler(false, func(*http.Request) (spacecat.Viewer, error) {
-		return spacecat.Viewer{Name: user, Agent: true}, nil
-	})}
+	hs := &http.Server{Handler: s.srv.Handler(false, func(*http.Request) (spacecat.Viewer, error) { return v, nil })}
 	go hs.Serve(ln)
-	t.Cleanup(func() {
-		hs.Close()
-		store.Close()
-	})
+	s.t.Cleanup(func() { hs.Close() })
 	return socket
 }

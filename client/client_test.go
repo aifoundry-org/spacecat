@@ -26,7 +26,7 @@ func TestOnlyTheStandardLibrary(t *testing.T) {
 
 func TestClient(t *testing.T) {
 	ctx := context.Background()
-	c := client.Dial(spacecattest.Start(t, "ann"))
+	c := client.Dial(spacecattest.Start(t, "ann").Socket)
 	var me struct {
 		Name  string
 		Agent bool
