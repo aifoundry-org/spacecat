@@ -1021,20 +1021,27 @@ func (q *Queries) MarkConversationAnswered(ctx context.Context, arg MarkConversa
 const markConversationFailed = `-- name: MarkConversationFailed :many
 UPDATE comments SET failed = ?1
 WHERE asked AND delivered AND NOT answered AND failed = ''
-  AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ?2
-    AND (a.conversation_id = ?3 OR ?3 = ''))
+  AND (comments.id = ?2 OR ?2 = 0)
+  AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ?3
+    AND (a.conversation_id = ?4 OR ?4 = ''))
 RETURNING id, artifact_id, parent_id, author, agent, version, block, block_text, quote, body, resolved, asked, delivered, created_at, answered, research, failed, handed
 `
 
 type MarkConversationFailedParams struct {
 	Failed         string `json:"failed"`
+	ID             int64  `json:"id"`
 	Owner          string `json:"owner"`
 	ConversationID string `json:"conversation_id"`
 }
 
 // The conversation's turn broke off: what it had been given is not dealt with.
 func (q *Queries) MarkConversationFailed(ctx context.Context, arg MarkConversationFailedParams) ([]Comment, error) {
-	rows, err := q.db.QueryContext(ctx, markConversationFailed, arg.Failed, arg.Owner, arg.ConversationID)
+	rows, err := q.db.QueryContext(ctx, markConversationFailed,
+		arg.Failed,
+		arg.ID,
+		arg.Owner,
+		arg.ConversationID,
+	)
 	if err != nil {
 		return nil, err
 	}

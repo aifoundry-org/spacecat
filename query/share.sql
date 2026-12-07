@@ -185,6 +185,7 @@ WHERE asked AND delivered AND NOT answered AND failed = ''
 -- The conversation's turn broke off: what it had been given is not dealt with.
 UPDATE comments SET failed = sqlc.arg(failed)
 WHERE asked AND delivered AND NOT answered AND failed = ''
+  AND (comments.id = sqlc.arg(id) OR sqlc.arg(id) = 0)
   AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = sqlc.arg(owner)
     AND (a.conversation_id = sqlc.arg(conversation_id) OR sqlc.arg(conversation_id) = ''))
 RETURNING *;

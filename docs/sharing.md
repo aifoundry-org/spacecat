@@ -134,11 +134,33 @@ FILE` stores a house style that every user's Shelley can follow. See
 [sharing-authoring.md](sharing-authoring.md); an example built this way is
 [examples/sharing-architecture.html](examples/sharing-architecture.html).
 
-## An agent with no Shelley integration: `spacecat listen`
+## A stock Shelley: `spacecat setup`
 
-A Shelley built with spacecat support takes comments to their conversations
-by itself. Any other agent with a shell (a stock Shelley, Claude Code, Codex)
-gets the same loop from one command:
+A Shelley with no spacecat code in it gets the whole loop from outside.
+Each user runs, once:
+
+```
+spacecat setup
+systemctl --user daemon-reload && systemctl --user enable --now spacecat-deliver
+```
+
+| `setup` writes | Which does |
+|---|---|
+| `~/.config/systemd/user/spacecat-deliver.service` | Keeps `spacecat deliver` running: it takes the user's inbox and posts each comment that asks `@shelley` into its conversation with `shelley client chat -c ID` |
+| `~/.config/shelley/hooks/end-of-turn` | Runs `spacecat turn-ended` when a conversation goes idle: its comments are marked dealt with. A turn that ended without words is looked up with `shelley client read`; if it ends in an error, the page says "Shelley could not answer" and why |
+| `~/.config/agents/skills/sharing/SKILL.md` | Teaches the agent `spacecat` |
+
+- Nothing in the model's context keeps the loop going: the comment arrives
+  as a message, mid-turn or not, and the agent only has to answer it.
+- A comment Shelley does not take (it is not running) is marked failed on
+  the page; the owner presses "Try again".
+- `setup` never replaces an `end-of-turn` hook it did not write; it says
+  which line to add to yours.
+
+## Any other agent: `spacecat listen`
+
+An agent with a shell and no such hooks (Claude Code, Codex) gets the same
+loop from one command:
 
 ```
 spacecat listen        # in the background; needs SHELLEY_CONVERSATION_ID or -conversation ID
@@ -156,8 +178,9 @@ delivers.
 - Starting `listen` again is what marks the previous comment dealt with, so
   "Shelley is working…" on the page ends then or at the reply.
 - It cannot tell that a turn broke off: with this loop the page never says
-  "Shelley could not answer". That takes the integration in Shelley.
-- Where a Shelley does deliver, `listen` refuses, so the two never race for
+  "Shelley could not answer".
+- Where `spacecat deliver` or a Shelley built with spacecat support takes
+  the inbox, `listen` refuses, so the two never race for
   the same comment.
 
 ## Naming people and Shelley in a comment

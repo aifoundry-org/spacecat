@@ -383,6 +383,8 @@ func (s *Server) handleInboxDone(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		ConversationID string `json:"conversation_id"`
 		Error          string `json:"error"`
+		// ID narrows a failure to one comment.
+		ID int64 `json:"id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return errf(400, "bad_request", "%v", err)
@@ -409,7 +411,7 @@ func (s *Server) handleInboxDone(w http.ResponseWriter, r *http.Request) error {
 	if len(req.Error) > 200 {
 		req.Error = req.Error[:200] + "…"
 	}
-	failed, err := s.store.q.MarkConversationFailed(ctx, sharedb.MarkConversationFailedParams{Failed: req.Error, Owner: owner, ConversationID: req.ConversationID})
+	failed, err := s.store.q.MarkConversationFailed(ctx, sharedb.MarkConversationFailedParams{Failed: req.Error, ID: req.ID, Owner: owner, ConversationID: req.ConversationID})
 	if err != nil {
 		return err
 	}

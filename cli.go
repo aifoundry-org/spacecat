@@ -43,6 +43,9 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   access PAGE restricted|everyone
   comments PAGE [-all]        threads, with the ids to reply to
   listen                      wait for a comment that asks @shelley (run it in the background)
+  setup                       tie your Shelley to this service: comments reach conversations by themselves
+  deliver                     what setup keeps running: posts comments into Shelley conversations
+  turn-ended                  what Shelley's end-of-turn hook runs
   comment PAGE [-block ID] [-quote WORDS] [-research] TEXT
   reply PAGE ID TEXT
   resolve PAGE ID
@@ -330,6 +333,26 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 			fmt.Fprintf(stdout, "%s\nThen run `spacecat listen` again in the background, in the same turn, to hear the next one.\n", got[0].Text())
 			return nil
 		}
+
+	case "deliver":
+		shelley := fl.String("shelley", "shelley", "the shelley command")
+		if err := need(parse(), 0, "[-shelley COMMAND]"); err != nil {
+			return err
+		}
+		return deliver(ctx, c, *shelley, stderr)
+
+	case "turn-ended":
+		shelley := fl.String("shelley", "shelley", "the shelley command")
+		if err := need(parse(), 0, "[-shelley COMMAND] < EVENT"); err != nil {
+			return err
+		}
+		return turnEnded(ctx, c, *shelley, stdin)
+
+	case "setup":
+		if err := need(parse(), 0, ""); err != nil {
+			return err
+		}
+		return setup(stdout)
 
 	case "working":
 		title := fl.String("title", "", "title, when this opens a new page")
