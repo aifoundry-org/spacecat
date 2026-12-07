@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +65,17 @@ func (f *fakeShelley) call() []string {
 	}
 }
 
+// chat waits for the next `client chat` call, passing over looks at
+// conversations.
+func (f *fakeShelley) chat() []string {
+	f.t.Helper()
+	for {
+		if got := f.call(); got[1] == "chat" {
+			return got
+		}
+	}
+}
+
 func (f *fakeShelley) set(name, content string) {
 	f.t.Helper()
 	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(content), 0o644); err != nil {
@@ -92,6 +104,7 @@ func TestCLIDeliver(t *testing.T) {
 	sh := newFakeShelley(t)
 	t.Setenv("SHELLEY_CONVERSATION_ID", "c1")
 	s.ok("publish", s.file("plan.html", goodPage))
+	sh.set("transcript", row("user", "x", false, true))
 
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -100,7 +113,7 @@ func TestCLIDeliver(t *testing.T) {
 	}()
 
 	s.ask("plan", "@shelley make it shorter")
-	got := sh.call()
+	got := sh.chat()
 	if len(got) != 6 || strings.Join(got[:5], " ") != "client chat -c c1 -p" {
 		t.Fatalf("called shelley with %q", got)
 	}
@@ -112,14 +125,14 @@ func TestCLIDeliver(t *testing.T) {
 	// A Shelley that cannot be reached: the page says so, and delivery goes on.
 	sh.set("down", "")
 	s.ask("plan", "@shelley and add a date")
-	sh.call()
+	sh.chat()
 	if err := os.Remove(filepath.Join(sh.dir, "down")); err != nil {
 		t.Fatal(err)
 	}
 	s.ask("plan", "@shelley and a map")
-	has(t, sh.call()[5], "a map")
+	has(t, sh.chat()[5], "a map")
 	threads := s.threads("plan")
-	has(t, threads[1].Failed, "connection refused")
+	has(t, threads[1].Failed, "could not be reached")
 	if !threads[0].Delivered || threads[0].Failed != "" {
 		t.Fatalf("first comment: delivered %v, failed %q", threads[0].Delivered, threads[0].Failed)
 	}
@@ -132,6 +145,60 @@ func TestCLIDeliver(t *testing.T) {
 	if err := <-done; err != context.Canceled {
 		t.Fatalf("deliver ended with %v", err)
 	}
+}
+
+// row is one line of `shelley client read -full`.
+func row(kind, text string, endOfTurn, working bool) string {
+	b, _ := json.Marshal(map[string]any{
+		"type": kind, "end_of_turn": endOfTurn,
+		"llm_data":     map[string]any{"Content": []map[string]any{{"Text": text}}},
+		"conversation": map[string]any{"agent_working": working},
+	})
+	return string(b) + "\n"
+}
+
+// Shelley has no hook for dying. While comments wait on a conversation,
+// deliver looks at it now and then: one that stands idle without having
+// ended its turn was cut off.
+func TestCLIDeliverNoticesAStoppedShelley(t *testing.T) {
+	old := sweepEvery
+	sweepEvery = 0
+	t.Cleanup(func() { sweepEvery = old })
+	s := newSock(t)
+	sh := newFakeShelley(t)
+	t.Setenv("SHELLEY_CONVERSATION_ID", "c1")
+	s.ok("publish", s.file("plan.html", goodPage))
+	sh.set("transcript", row("user", "x", false, true))
+
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, s.c, []string{"deliver", "-shelley", sh.path}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	}()
+	s.ask("plan", "@shelley make it shorter")
+	has(t, sh.call()[5], "make it shorter")
+
+	// Working: left alone, however often it is looked at.
+	for range 2 {
+		if got := strings.Join(sh.call(), " "); got != "client read -full c1" {
+			t.Fatalf("called shelley with %q", got)
+		}
+	}
+	if th := s.threads("plan"); th[0].Failed != "" || th[0].Answered {
+		t.Fatalf("a working conversation: failed %q, answered %v", th[0].Failed, th[0].Answered)
+	}
+
+	// Idle, and the last thing in it is not the end of a turn.
+	sh.set("transcript", row("agent", "", false, false)+row("user", "tool result", false, false))
+	// Each comment is posted in a round of its own, after the look of the
+	// round before: once the second is posted, the first look is over.
+	for _, word := range []string{"ping", "pong"} {
+		s.ask("plan", "@shelley "+word)
+		has(t, sh.chat()[5], word)
+	}
+	has(t, s.threads("plan")[0].Failed, "stopped before it answered")
+	stop()
+	<-done
 }
 
 // Shelley's end-of-turn hook runs `spacecat turn-ended` with the event on
@@ -164,18 +231,19 @@ func TestCLITurnEnded(t *testing.T) {
 
 	// A turn that ended with none: the conversation's last message says why.
 	take("@shelley add a date")
-	sh.set("transcript", `{"sequence_id":8,"type":"user","text":"x"}
-{"sequence_id":9,"type":"error","text":"LLM request failed: credits exhausted"}
-{"sequence_id":10,"type":"slug"}
-`)
+	sh.set("transcript", row("user", "x", false, false)+row("error", "LLM request failed: credits exhausted", false, false)+row("slug", "", false, false))
 	ended(`{"type":"end_of_turn","conversation_id":"c1"}`)
-	if got := strings.Join(sh.call(), " "); got != "client read c1" {
+	if got := strings.Join(sh.call(), " "); got != "client read -full c1" {
 		t.Fatalf("called shelley with %q", got)
 	}
+	// And one that ended with no words and no error counts as ended.
+	take("@shelley add a map")
+	sh.set("transcript", row("user", "x", false, false)+row("agent", "", true, false))
+	ended(`{"type":"end_of_turn","conversation_id":"c1"}`)
 	th := s.threads("plan")
 	has(t, th[1].Failed, "credits exhausted")
-	if th[1].Answered {
-		t.Fatal("a failed comment counts as answered")
+	if th[1].Answered || !th[2].Answered {
+		t.Fatalf("answered: %v after a failure, %v after a wordless end", th[1].Answered, th[2].Answered)
 	}
 
 	has(t, s.fails("turn-ended", "-shelley", sh.path), "end-of-turn")

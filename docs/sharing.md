@@ -154,6 +154,11 @@ systemctl --user daemon-reload && systemctl --user enable --now spacecat-deliver
   as a message, mid-turn or not, and the agent only has to answer it.
 - A comment Shelley does not take (it is not running) is marked failed on
   the page; the owner presses "Try again".
+- While a conversation owes an answer, `deliver` looks at it every 15
+  seconds with `shelley client read -full`. One that stands idle without
+  having ended its turn was cut off, by a restart for instance: the page
+  says "Shelley stopped before it answered". This also covers conversations
+  whose turn ends run no hook (subagents).
 - `setup` never replaces an `end-of-turn` hook it did not write; it says
   which line to add to yours.
 

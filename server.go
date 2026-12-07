@@ -178,6 +178,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("PUT /api/looks/{name}", s.handleSaveLook)
 	api("DELETE /api/looks/{name}", s.handleDeleteLook)
 	api("GET /api/inbox", s.handleInbox)
+	api("GET /api/inbox/waiting", s.handleInboxWaiting)
 	api("POST /api/inbox/ack", s.handleInboxAck)
 	api("POST /api/inbox/done", s.handleInboxDone)
 	api("GET /api/a/{owner}/{slug}", s.handleGet)

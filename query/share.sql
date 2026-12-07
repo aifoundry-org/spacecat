@@ -94,6 +94,13 @@ FROM comments c JOIN artifacts a ON a.id = c.artifact_id
 WHERE a.owner = ? AND a.conversation_id != '' AND c.asked AND NOT c.delivered
 ORDER BY c.id;
 
+-- name: ListWaitingConversations :many
+-- Conversations that were handed a comment and have not said how it went.
+SELECT DISTINCT a.conversation_id
+FROM comments c JOIN artifacts a ON a.id = c.artifact_id
+WHERE a.owner = ? AND c.asked AND c.delivered AND NOT c.answered AND c.failed = ''
+ORDER BY a.conversation_id;
+
 -- name: MarkDelivered :exec
 UPDATE comments SET delivered = TRUE
 WHERE comments.id = ? AND artifact_id IN (SELECT a.id FROM artifacts a WHERE a.owner = ?);

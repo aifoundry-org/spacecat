@@ -1000,6 +1000,37 @@ func (q *Queries) ListUnpushedNotices(ctx context.Context, recipient string) ([]
 	return items, nil
 }
 
+const listWaitingConversations = `-- name: ListWaitingConversations :many
+SELECT DISTINCT a.conversation_id
+FROM comments c JOIN artifacts a ON a.id = c.artifact_id
+WHERE a.owner = ? AND c.asked AND c.delivered AND NOT c.answered AND c.failed = ''
+ORDER BY a.conversation_id
+`
+
+// Conversations that were handed a comment and have not said how it went.
+func (q *Queries) ListWaitingConversations(ctx context.Context, owner string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listWaitingConversations, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var conversation_id string
+		if err := rows.Scan(&conversation_id); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markConversationAnswered = `-- name: MarkConversationAnswered :exec
 UPDATE comments SET answered = TRUE
 WHERE asked AND delivered AND NOT answered AND failed = ''

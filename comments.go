@@ -360,6 +360,21 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 	}
 }
 
+// handleInboxWaiting lists the caller's conversations that were handed a
+// comment and have neither answered nor failed.
+func (s *Server) handleInboxWaiting(w http.ResponseWriter, r *http.Request) error {
+	v := viewerOf(r)
+	if !v.Agent {
+		return errf(403, "forbidden", "The inbox is for the owner's Shelley.")
+	}
+	ids, err := s.store.q.ListWaitingConversations(r.Context(), v.Name)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, append([]string{}, ids...))
+	return nil
+}
+
 // taking notes that user's agent asked for its whole inbox.
 func (s *Server) taking(user string) {
 	s.mu.Lock()

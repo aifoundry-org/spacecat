@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/aifoundry-org/spacecat/client"
 )
@@ -37,12 +38,18 @@ func shelleyCmd(ctx context.Context, shelley string, args ...string) ([]byte, er
 	return out.Bytes(), nil
 }
 
+// sweepEvery is how often a conversation that owes an answer is looked at.
+var sweepEvery = 15 * time.Second
+
 // deliver hands every comment that asks @shelley to its conversation, until
-// ctx ends. One that Shelley does not take is reported on the page.
+// ctx ends. One that Shelley does not take is reported on the page. While
+// conversations owe answers it also looks at them, which is what notices a
+// Shelley that died mid-turn and a conversation whose turn ends run no hook.
 func deliver(ctx context.Context, c *client.Client, shelley string, log io.Writer) error {
+	wait := 55
 	for {
 		var got []client.Mention
-		if err := c.Do(ctx, "GET", "/api/inbox?wait=55", nil, &got); err != nil {
+		if err := c.Do(ctx, "GET", fmt.Sprintf("/api/inbox?wait=%d", wait), nil, &got); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -61,17 +68,30 @@ func deliver(ctx context.Context, c *client.Client, shelley string, log io.Write
 				continue
 			}
 			fmt.Fprintf(log, "comment %d on @%s/%s: %v\n", m.ID, m.Owner, m.Slug, failure)
-			done := map[string]any{"conversation_id": m.ConversationID, "id": m.ID, "error": "Shelley could not be reached: " + failure.Error()}
+			done := map[string]any{"conversation_id": m.ConversationID, "id": m.ID, "error": "Shelley could not be reached; is it running?"}
 			if err := c.Do(ctx, "POST", "/api/inbox/done", done, nil); err != nil {
 				return err
 			}
+		}
+		var waiting []string
+		if err := c.Do(ctx, "GET", "/api/inbox/waiting", nil, &waiting); err != nil {
+			return err
+		}
+		for _, id := range waiting {
+			// A Shelley that is down now is looked at again later.
+			if err := settle(ctx, c, shelley, id); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(log, "conversation %s: %v\n", id, err)
+			}
+		}
+		wait = 55
+		if len(waiting) > 0 {
+			wait = max(1, int(sweepEvery/time.Second))
 		}
 	}
 }
 
 // turnEnded reports the end of a turn, as Shelley's end-of-turn hook tells
-// it on stdin. A turn that ended without words is looked up: if its
-// conversation ends in an error, that is why its comments went unanswered.
+// it on stdin.
 func turnEnded(ctx context.Context, c *client.Client, shelley string, event io.Reader) error {
 	var ev struct {
 		ConversationID string `json:"conversation_id"`
@@ -80,35 +100,55 @@ func turnEnded(ctx context.Context, c *client.Client, shelley string, event io.R
 	if err := json.NewDecoder(event).Decode(&ev); err != nil || ev.ConversationID == "" {
 		return fmt.Errorf("turn-ended reads the event of Shelley's end-of-turn hook on stdin")
 	}
-	done := map[string]string{"conversation_id": ev.ConversationID}
-	if ev.FinalResponse == "" {
-		out, err := shelleyCmd(ctx, shelley, "client", "read", ev.ConversationID)
-		if err != nil {
-			return err
-		}
-		done["error"] = lastError(out)
+	if ev.FinalResponse != "" {
+		return c.Do(ctx, "POST", "/api/inbox/done", map[string]string{"conversation_id": ev.ConversationID}, nil)
 	}
-	return c.Do(ctx, "POST", "/api/inbox/done", done, nil)
+	return settle(ctx, c, shelley, ev.ConversationID)
 }
 
-// lastError is the text of the error a conversation ends in, if it does.
-func lastError(transcript []byte) string {
-	var failure string
-	sc := bufio.NewScanner(bytes.NewReader(transcript))
-	sc.Buffer(nil, 64<<20)
+// settle looks at a conversation and, unless it is working, reports how
+// its last turn went: it ended, it broke off with an error, or it was cut
+// off (Shelley stopped).
+func settle(ctx context.Context, c *client.Client, shelley, conversation string) error {
+	out, err := shelleyCmd(ctx, shelley, "client", "read", "-full", conversation)
+	if err != nil {
+		return err
+	}
+	working, failure := false, "Shelley stopped before it answered"
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(nil, 256<<20)
 	for sc.Scan() {
-		var m struct{ Type, Text string }
+		var m struct {
+			Type         string                                    `json:"type"`
+			EndOfTurn    bool                                      `json:"end_of_turn"`
+			LLMData      struct{ Content []struct{ Text string } } `json:"llm_data"`
+			Conversation struct {
+				Working bool `json:"agent_working"`
+			} `json:"conversation"`
+		}
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue
 		}
-		switch m.Type {
-		case "error":
-			failure = m.Text
-		case "user", "agent":
+		working = m.Conversation.Working
+		switch {
+		case m.Type == "error":
+			failure = "Shelley stopped before it answered"
+			for _, part := range m.LLMData.Content {
+				if part.Text != "" {
+					failure = part.Text
+					break
+				}
+			}
+		case m.Type == "agent" && m.EndOfTurn:
 			failure = ""
+		case m.Type == "agent" || m.Type == "user":
+			failure = "Shelley stopped before it answered"
 		}
 	}
-	return failure
+	if working {
+		return nil
+	}
+	return c.Do(ctx, "POST", "/api/inbox/done", map[string]string{"conversation_id": conversation, "error": failure}, nil)
 }
 
 const deliverUnit = `[Unit]

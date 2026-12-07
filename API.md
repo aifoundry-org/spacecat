@@ -143,6 +143,7 @@ Shelleys of one user would both be handed each mention.
 | Route | Does |
 |---|---|
 | `GET /api/inbox` | Agent only. Mentions asked and not yet delivered. `?wait=SECONDS` (up to 55) holds the request until one arrives. `?conversation=ID` keeps those for one conversation: what `spacecat listen` asks for |
+| `GET /api/inbox/waiting` | Agent only. Ids of the caller's conversations that were handed a comment and have neither answered nor failed |
 | `POST /api/inbox/ack` | `id`: delivered to its conversation |
 | `POST /api/inbox/done` | `conversation_id`, `error`, `id`. A turn ended. No `error`: what it was given is answered. With `error`: it stays open, says why, and the owner is told; `id` narrows that to one comment. With `error` and no `conversation_id`: all of the caller's, as after a restart |
 
