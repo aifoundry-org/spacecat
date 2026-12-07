@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aifoundry-org/spacecat/client"
 	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
@@ -154,7 +155,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	mux := http.NewServeMux()
 	api := func(pattern string, fn func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set(APIHeader, strconv.Itoa(APIVersion))
+			w.Header().Set(client.APIHeader, strconv.Itoa(client.APIVersion))
 			err := checkAPI(r)
 			if err == nil {
 				err = fn(w, r)
@@ -434,7 +435,7 @@ func (s *Server) people(ctx context.Context, a sharedb.Artifact) ([]string, erro
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL(), "api": APIVersion})
+	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL(), "api": client.APIVersion})
 	return nil
 }
 
@@ -480,26 +481,6 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, 200, d)
 	return nil
-}
-
-var slugRE = regexp.MustCompile(`[^a-z0-9]+`)
-
-// Slugify turns a title into the short name used in a page's address.
-func Slugify(s string) string {
-	return strings.Trim(slugRE.ReplaceAllString(strings.ToLower(s), "-"), "-")
-}
-
-// SlugFor makes the slug of a page from its title: at most 40 characters,
-// cut between words.
-func SlugFor(title string) string {
-	slug := Slugify(title)
-	if len(slug) <= 40 {
-		return slug
-	}
-	if i := strings.LastIndex(slug[:41], "-"); i > 0 {
-		return slug[:i]
-	}
-	return slug[:40]
 }
 
 type publishRequest struct {
@@ -550,9 +531,9 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 		req.Owner = v.Name
 	}
 	if req.Slug == "" {
-		req.Slug = SlugFor(req.Title)
+		req.Slug = client.SlugFor(req.Title)
 	}
-	if req.Slug == "" || req.Slug != Slugify(req.Slug) {
+	if req.Slug == "" || req.Slug != client.Slugify(req.Slug) {
 		return errf(400, "bad_request", "Give a title, or a slug of lowercase letters, digits and dashes.")
 	}
 	delete(req.Files, metaFile)

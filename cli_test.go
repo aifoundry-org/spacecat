@@ -12,14 +12,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aifoundry-org/spacecat/client"
 )
 
 // sock is a service listening on a real Unix socket, with the test process
 // as the one user that can call it.
 type sock struct {
 	*world
-	c  *Client
-	me string // the UNIX user running the tests
+	c    *client.Client
+	path string // of the socket
+	me   string // the UNIX user running the tests
 }
 
 func newSock(t *testing.T) *sock {
@@ -36,7 +39,7 @@ func newSock(t *testing.T) *sock {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sock{w, Dial(path), u.Username}
+	return &sock{w, client.Dial(path), path, u.Username}
 }
 
 // run executes one command as the test's user and returns what it printed.
@@ -101,7 +104,7 @@ func TestSocketIdentity(t *testing.T) {
 	has(t, s.ok("whoami"), "@"+s.me+"\n", "browsers: https://share.test")
 
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", s.c.socket)
+		return (&net.Dialer{}).DialContext(ctx, "unix", s.path)
 	}}}
 	req, _ := http.NewRequest("GET", "http://x/api/me", nil)
 	for _, h := range []string{"X-User", "X-Forwarded-User", "Tailscale-User-Login", "Authorization"} {
@@ -119,28 +122,6 @@ func TestSocketIdentity(t *testing.T) {
 	json.NewDecoder(res.Body).Decode(&me)
 	if me.Name != s.me || !me.Agent {
 		t.Fatalf("caller is %+v, want agent %s", me, s.me)
-	}
-}
-
-func TestClientErrors(t *testing.T) {
-	c := Dial(filepath.Join(t.TempDir(), "none.sock"))
-	err := c.Do(context.Background(), "GET", "/api/me", nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "not reachable") || !strings.Contains(err.Error(), "none.sock") {
-		t.Fatalf("got %v", err)
-	}
-	s := newSock(t)
-	err = s.c.Do(context.Background(), "GET", "/api/a/"+s.me+"/nope", nil, nil)
-	var e *Error
-	if !errors.As(err, &e) || e.Code != "not_found" || e.Error() == "" {
-		t.Fatalf("got %v", err)
-	}
-	t.Setenv("SPACECAT_SOCKET", "/somewhere/else.sock")
-	if SocketPath() != "/somewhere/else.sock" {
-		t.Fatal(SocketPath())
-	}
-	t.Setenv("SPACECAT_SOCKET", "")
-	if SocketPath() != DefaultSocket {
-		t.Fatal(SocketPath())
 	}
 }
 
@@ -165,7 +146,7 @@ func TestCLIUsage(t *testing.T) {
 
 func TestCLIGuide(t *testing.T) {
 	// The guide needs no service.
-	c := Dial(filepath.Join(t.TempDir(), "none.sock"))
+	c := client.Dial(filepath.Join(t.TempDir(), "none.sock"))
 	var out bytes.Buffer
 	if err := Run(context.Background(), c, []string{"guide"}, nil, &out, &out); err != nil {
 		t.Fatal(err)
@@ -390,7 +371,7 @@ func TestCLIWorkingAndLink(t *testing.T) {
 // Main is the command as a process runs it: the host's socket, exit codes.
 func TestMain(t *testing.T) {
 	s := newSock(t)
-	t.Setenv("SPACECAT_SOCKET", s.c.socket)
+	t.Setenv("SPACECAT_SOCKET", s.path)
 	if got := Main([]string{"whoami"}); got != 0 {
 		t.Fatalf("whoami exits %d", got)
 	}

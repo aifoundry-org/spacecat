@@ -11,9 +11,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aifoundry-org/spacecat"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
+
+	"github.com/aifoundry-org/spacecat"
+	"github.com/aifoundry-org/spacecat/client"
 )
 
 // The daemon as it runs: agents on the socket are the user the kernel
@@ -32,7 +34,7 @@ func TestServe(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := spacecat.Run(ctx, spacecat.Dial(socket), []string{"whoami"}, nil, &out, &out); err != nil {
+	if err := spacecat.Run(ctx, client.Dial(socket), []string{"whoami"}, nil, &out, &out); err != nil {
 		t.Fatal(err)
 	}
 	if want := "@" + me.Username + "\nbrowsers: http://share.test\n"; out.String() != want {

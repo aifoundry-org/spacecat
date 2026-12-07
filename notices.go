@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/aifoundry-org/spacecat/client"
 	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
@@ -14,43 +15,6 @@ import (
 // reply in a thread they wrote in, a page shared with them, an answer to
 // their form. The list of pages shows them, and each user's own Shelley
 // passes them on to that user's devices.
-
-// Notice is one such event.
-type Notice struct {
-	ID        int64     `json:"id"`
-	Kind      string    `json:"kind"` // comment | reply | mention | failed | shared | record
-	Actor     string    `json:"actor"`
-	Agent     bool      `json:"agent"`
-	Owner     string    `json:"owner"`
-	Slug      string    `json:"slug"`
-	Title     string    `json:"title"`
-	Body      string    `json:"body"`
-	CommentID *int64    `json:"comment_id,omitempty"`
-	URL       string    `json:"url"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
-// Text says what happened, in one line.
-func (n Notice) Text() string {
-	who := "@" + n.Actor
-	if n.Agent {
-		who += "'s Shelley"
-	}
-	switch n.Kind {
-	case "comment":
-		return who + " commented on “" + n.Title + "”"
-	case "reply":
-		return who + " replied on “" + n.Title + "”"
-	case "failed":
-		return who + " could not answer a comment on “" + n.Title + "”"
-	case "mention":
-		return who + " mentioned you on “" + n.Title + "”"
-	case "shared":
-		return who + " shared “" + n.Title + "” with you"
-	default:
-		return who + " answered “" + n.Title + "”"
-	}
-}
 
 // tell leaves a notice of what the caller did for each of the recipients
 // but the caller, when that is a person.
@@ -86,8 +50,8 @@ func (s *Server) tell(r *http.Request, a sharedb.Artifact, kind string, comment 
 	return nil
 }
 
-func (s *Server) noticeOf(n sharedb.Notice, owner, slug, title string) Notice {
-	return Notice{
+func (s *Server) noticeOf(n sharedb.Notice, owner, slug, title string) client.Notice {
+	return client.Notice{
 		ID: n.ID, Kind: n.Kind, Actor: n.Actor, Agent: n.Agent, Owner: owner, Slug: slug, Title: title, Body: n.Body,
 		CommentID: n.CommentID, URL: s.BaseURL() + "/@" + owner + "/" + slug, CreatedAt: n.CreatedAt,
 	}
@@ -98,7 +62,7 @@ func (s *Server) handleNotices(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := []Notice{}
+	out := []client.Notice{}
 	for _, n := range rows {
 		out = append(out, s.noticeOf(n.Notice, n.Owner, n.Slug, n.Title))
 	}
@@ -140,7 +104,7 @@ func (s *Server) handleNoticePush(w http.ResponseWriter, r *http.Request) error 
 		if err != nil {
 			return err
 		}
-		out := []Notice{}
+		out := []client.Notice{}
 		for _, n := range rows {
 			out = append(out, s.noticeOf(n.Notice, n.Owner, n.Slug, n.Title))
 		}

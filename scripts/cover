@@ -4,7 +4,14 @@
 set -eu
 floor=82
 cd "$(dirname "$0")/.."
-go test -count=1 -coverpkg=.,./cmd/... -coverprofile=cover.out "$@" ./...
+go test -count=1 -coverpkg=.,./cmd/...,./client -coverprofile=cover.out "$@" ./... >cover.log 2>&1 || {
+	cat cover.log
+	# In CI, say what failed where it shows without opening the log.
+	[ -z "${GITHUB_ACTIONS:-}" ] || grep -A12 -e '^--- FAIL' -e '^    --- FAIL' -e '^panic:' cover.log | grep -v ' WARN ' | cut -c1-300 | head -60 |
+		awk '{ printf "%s%%0A", $0 } END { print "" }' | sed 's/^/::error title=Tests failed::/'
+	exit 1
+}
+grep -e '^ok' -e '^---' cover.log
 got=$(go tool cover -func=cover.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
 echo "coverage: $got% (floor $floor%)"
 awk -v got="$got" -v floor="$floor" 'BEGIN { exit !(got >= floor) }' || {

@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/aifoundry-org/spacecat/client"
 )
 
 // world is a service with one door per named user.
@@ -212,7 +214,7 @@ func TestCommentsAndMentions(t *testing.T) {
 	if c1.Asked || !c2.Asked || c3.Asked || !r1.Asked {
 		t.Fatalf("asked: %v %v %v %v", c1.Asked, c2.Asked, c3.Asked, r1.Asked)
 	}
-	var inbox []Mention
+	var inbox []client.Mention
 	w.call("ann", "GET", "/api/inbox", nil, &inbox)
 	if len(inbox) != 2 || inbox[0].ID != c2.ID || inbox[1].ThreadID != c1.ID || inbox[1].Quote != "one" || inbox[1].ConversationID != "c1" {
 		t.Fatalf("inbox: %+v", inbox)
@@ -229,7 +231,7 @@ func TestCommentsAndMentions(t *testing.T) {
 	}
 	// Nobody else can drain or read the owner's inbox.
 	w.call("bob", "POST", "/api/inbox/ack", map[string]int64{"id": c1.ID}, nil)
-	var bobs []Mention
+	var bobs []client.Mention
 	if w.call("bob", "GET", "/api/inbox", nil, &bobs); len(bobs) != 0 {
 		t.Fatalf("bob's inbox: %+v", bobs)
 	}
@@ -284,10 +286,10 @@ func TestLinkTailnetLogin(t *testing.T) {
 }
 
 func TestSlugAndDescription(t *testing.T) {
-	if got := SlugFor("Arguing the chip into existence · interdisciplinary co-design, 2017–2024"); got != "arguing-the-chip-into-existence" {
+	if got := client.SlugFor("Arguing the chip into existence · interdisciplinary co-design, 2017–2024"); got != "arguing-the-chip-into-existence" {
 		t.Fatal(got)
 	}
-	if got := SlugFor(strings.Repeat("a", 60)); len(got) != 40 {
+	if got := client.SlugFor(strings.Repeat("a", 60)); len(got) != 40 {
 		t.Fatal(got)
 	}
 	page := `<html><head><style>p{}</style></head><body><h1>T</h1><p class="lead">Six <b>arguments</b> that &amp; shaped it.</p><p>More.</p>`
@@ -399,7 +401,7 @@ func TestRecordsAndNotices(t *testing.T) {
 	w.call("bob", "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Where?"}, &c)
 	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/lunch/comments", map[string]any{"body": "Room 2", "parent_id": c.ID}, nil)
 	kinds := func(user string) string {
-		var ns []Notice
+		var ns []client.Notice
 		w.call(user, "GET", "/api/notices", nil, &ns)
 		var out []string
 		for _, n := range ns {
@@ -413,7 +415,7 @@ func TestRecordsAndNotices(t *testing.T) {
 	if got := kinds("ann"); got != "comment,record" {
 		t.Errorf("ann's notices = %q", got)
 	}
-	var push []Notice
+	var push []client.Notice
 	w.call("ann", "GET", "/api/notices/push", nil, &push)
 	if len(push) != 2 {
 		t.Fatalf("push = %+v", push)
@@ -478,9 +480,9 @@ func TestAnsweredAndNamedPeople(t *testing.T) {
 	if got := threads()[2]; got.Answered || got.Failed == "" {
 		t.Fatalf("a later turn settled what an earlier one failed on: %+v", got)
 	}
-	var anns []Notice
+	var anns []client.Notice
 	w.do(Viewer{Name: "ann"}, false, nil, "GET", "/api/notices", nil, &anns)
-	if !slices.ContainsFunc(anns, func(n Notice) bool { return n.Kind == "failed" }) {
+	if !slices.ContainsFunc(anns, func(n client.Notice) bool { return n.Kind == "failed" }) {
 		t.Fatalf("ann was not told: %+v", anns)
 	}
 	retry := fmt.Sprintf("/api/a/ann/doc/comments/%d/retry", c3.ID)
@@ -491,7 +493,7 @@ func TestAnsweredAndNamedPeople(t *testing.T) {
 		t.Fatalf("the owner's Shelley retried: %d", res.StatusCode)
 	}
 	w.do(Viewer{Name: "ann"}, true, same, "POST", retry, nil, nil)
-	var again []Mention
+	var again []client.Mention
 	if w.call("ann", "GET", "/api/inbox", nil, &again); len(again) != 1 || again[0].ID != c3.ID || threads()[2].Failed != "" {
 		t.Fatalf("after retry: inbox %+v", again)
 	}
@@ -507,7 +509,7 @@ func TestAnsweredAndNamedPeople(t *testing.T) {
 	}
 
 	// Someone named with @ hears of it; the page says who can be named.
-	var notices []Notice
+	var notices []client.Notice
 	w.call("bob", "GET", "/api/notices", nil, &notices)
 	if len(notices) != 2 || notices[0].Kind != "mention" && notices[1].Kind != "mention" {
 		t.Fatalf("bob's notices: %+v", notices)
@@ -628,7 +630,7 @@ func TestAgentQuestion(t *testing.T) {
 	if q.Asked {
 		t.Fatal("the agent's own question came back to it")
 	}
-	var notices []Notice
+	var notices []client.Notice
 	w.call("ann", "GET", "/api/notices", nil, &notices)
 	if len(notices) != 1 || notices[0].Kind != "comment" || !notices[0].Agent {
 		t.Fatalf("ann was not told of her Shelley's question: %+v", notices)
@@ -714,20 +716,20 @@ func TestAPIContract(t *testing.T) {
 			t.Errorf("API.md does not describe %s", m[1])
 		}
 	}
-	if want := fmt.Sprintf("version %d\n", APIVersion); !bytes.Contains(doc, []byte(want)) {
-		t.Errorf("API.md is not for API %d", APIVersion)
+	if want := fmt.Sprintf("version %d\n", client.APIVersion); !bytes.Contains(doc, []byte(want)) {
+		t.Errorf("API.md is not for API %d", client.APIVersion)
 	}
 
 	w := newWorld(t)
 	var me struct{ API int }
 	res := w.call("ann", "GET", "/api/me", nil, &me)
-	if me.API != APIVersion || res.Header.Get(APIHeader) != strconv.Itoa(APIVersion) {
-		t.Fatalf("api %d, header %q", me.API, res.Header.Get(APIHeader))
+	if me.API != client.APIVersion || res.Header.Get(client.APIHeader) != strconv.Itoa(client.APIVersion) {
+		t.Fatalf("api %d, header %q", me.API, res.Header.Get(client.APIHeader))
 	}
-	for header, want := range map[string]int{"": 200, strconv.Itoa(APIVersion): 200, strconv.Itoa(APIVersion + 1): 426, "0": 426, "x": 400} {
-		res := w.do(Viewer{Name: "ann", Agent: true}, false, map[string]string{APIHeader: header}, "GET", "/api/me", nil, nil)
+	for header, want := range map[string]int{"": 200, strconv.Itoa(client.APIVersion): 200, strconv.Itoa(client.APIVersion + 1): 426, "0": 426, "x": 400} {
+		res := w.do(Viewer{Name: "ann", Agent: true}, false, map[string]string{client.APIHeader: header}, "GET", "/api/me", nil, nil)
 		if res.StatusCode != want {
-			t.Errorf("%s: %q got %d, want %d", APIHeader, header, res.StatusCode, want)
+			t.Errorf("%s: %q got %d, want %d", client.APIHeader, header, res.StatusCode, want)
 		}
 	}
 }
@@ -771,19 +773,5 @@ func TestEvents(t *testing.T) {
 
 	if res := w.call("bob", "GET", "/api/a/ann/doc/events", nil, nil); res.StatusCode != 404 {
 		t.Fatalf("a stranger subscribed: %d", res.StatusCode)
-	}
-}
-
-func TestNoticeText(t *testing.T) {
-	for kind, want := range map[string]string{
-		"comment": "@bob commented on “T”", "reply": "@bob replied on “T”", "mention": "@bob mentioned you on “T”",
-		"failed": "@bob could not answer a comment on “T”", "shared": "@bob shared “T” with you", "record": "@bob answered “T”",
-	} {
-		if got := (Notice{Kind: kind, Actor: "bob", Title: "T"}).Text(); got != want {
-			t.Errorf("%s: %q", kind, got)
-		}
-	}
-	if got := (Notice{Kind: "reply", Actor: "bob", Agent: true, Title: "T"}).Text(); got != "@bob's Shelley replied on “T”" {
-		t.Error(got)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aifoundry-org/spacecat/client"
 	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
@@ -62,7 +63,7 @@ var ErrUsage = errors.New("unknown command; run `spacecat help`")
 // Main runs the spacecat command against the host's service and returns
 // the process's exit code.
 func Main(args []string) int {
-	err := Run(context.Background(), NewClient(), args, os.Stdin, os.Stdout, os.Stderr)
+	err := Run(context.Background(), client.New(), args, os.Stdin, os.Stdout, os.Stderr)
 	switch {
 	case err == nil:
 		return 0
@@ -74,7 +75,7 @@ func Main(args []string) int {
 }
 
 // Run executes one command: results go to out, notes and usage to errw.
-func Run(ctx context.Context, c *Client, args []string, in io.Reader, out, errw io.Writer) error {
+func Run(ctx context.Context, c *client.Client, args []string, in io.Reader, out, errw io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(errw, cliUsage)
 		return ErrUsage
@@ -120,7 +121,7 @@ func titleOf(name string, data []byte) string {
 	return ""
 }
 
-func runCLI(ctx context.Context, c *Client, cmd string, args []string, stdin io.Reader, stdout, stderr io.Writer) (err error) {
+func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, stdin io.Reader, stdout, stderr io.Writer) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			fe, ok := r.(flagError)
@@ -245,7 +246,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string, stdin io.
 			return err
 		}
 		if req.Slug == "" {
-			req.Slug = Slugify(strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs)))
+			req.Slug = client.Slugify(strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs)))
 		}
 		if req.Title == "" {
 			req.Title = titleOf(first, req.Files[first])
@@ -307,7 +308,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string, stdin io.
 		}
 		var a artifactJSON
 		err = c.Do(ctx, "GET", path, nil, &a)
-		var ae *Error
+		var ae *client.Error
 		if errors.As(err, &ae) && ae.Code == "not_found" && !strings.Contains(pos[0], "/") {
 			err = c.Do(ctx, "POST", "/api/artifacts", publishRequest{
 				Slug: pos[0], Title: *title, ConversationID: os.Getenv("SHELLEY_CONVERSATION_ID"),
@@ -609,7 +610,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string, stdin io.
 		if *clear {
 			return c.Do(ctx, "POST", "/api/notices/seen", nil, nil)
 		}
-		var notices []Notice
+		var notices []client.Notice
 		if err := c.Do(ctx, "GET", "/api/notices", nil, &notices); err != nil {
 			return err
 		}

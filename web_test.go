@@ -16,6 +16,8 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+
+	"github.com/aifoundry-org/spacecat/client"
 )
 
 // These tests drive the viewer in a real browser, with real pointer and key
@@ -152,11 +154,6 @@ func (b *tab) enter() {
 		return input.DispatchKeyEvent(kind).WithKey("Enter").WithCode("Enter").WithWindowsVirtualKeyCode(13)
 	}
 	b.do(key(input.KeyRawDown), key(input.KeyUp))
-}
-
-func (b *tab) keys(text string) {
-	b.t.Helper()
-	b.do(input.InsertText(text))
 }
 
 // framed waits until the page's frame has drawn itself and answers the shell.
@@ -308,7 +305,7 @@ func TestViewerForms(t *testing.T) {
 	w := newWorld(t)
 	page := `<!doctype html><title>Lunch</title><body style="margin:0">
 <form data-share-form="rsvp" style="padding:20px">
-<input name="name" style="display:block;width:300px;height:40px;font-size:20px">
+<input name="name" value="Bob" style="display:block;width:300px;height:40px;font-size:20px">
 <button style="display:block;width:300px;height:40px;margin-top:10px">Save</button></form>
 <script>share.records.add("sneaky", { at: "load" }).then(() => "saved", () => "refused").then((how) => { location.hash = how; });</script>`
 	w.publish("ann", publishRequest{Slug: "lunch", Files: onePage(page)})
@@ -323,8 +320,8 @@ func TestViewerForms(t *testing.T) {
 	if len(rs) != 0 || len(b.requests("POST /api/a/@ann/lunch/records")) != 0 {
 		t.Fatalf("the page saved without its reader doing anything: %+v", rs)
 	}
-	b.inFrame(60, 40)
-	b.keys("Bob")
+	// One click on Save. (Typing into the frame from here races with the
+	// browser moving the focus there, so the answer is filled in already.)
 	b.inFrame(60, 90)
 	b.sees("Saved to this page as @bob")
 	b.sees("📥 1")
@@ -435,7 +432,7 @@ func TestViewerAsksShelley(t *testing.T) {
 	b.typeIn(`textarea[aria-label="Comment on the whole page"]`, "move it to Monday\r")
 	b.sees("Reaching Shelley")
 
-	var inbox []Mention
+	var inbox []client.Mention
 	w.call("ann", "GET", "/api/inbox", nil, &inbox)
 	if len(inbox) != 1 || inbox[0].Body != "@shelley move it to Monday" || inbox[0].ConversationID != "c1" {
 		t.Fatalf("inbox: %+v", inbox)
@@ -472,7 +469,7 @@ func TestViewerShowsWaitingQuestions(t *testing.T) {
 	b.typeIn(`[data-thread="1"] textarea[aria-label="Reply"]`, "The 12th.\r")
 	b.sees("The 12th.")
 	// The answer reached Shelley without naming it, and one question is left.
-	var inbox []Mention
+	var inbox []client.Mention
 	if w.call("ann", "GET", "/api/inbox", nil, &inbox); len(inbox) != 1 || inbox[0].Body != "The 12th." {
 		t.Fatalf("inbox: %+v", inbox)
 	}

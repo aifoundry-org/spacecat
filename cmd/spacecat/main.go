@@ -25,6 +25,7 @@ import (
 	"tailscale.com/tsnet"
 
 	"github.com/aifoundry-org/spacecat"
+	"github.com/aifoundry-org/spacecat/client"
 )
 
 type devFlags []string
@@ -45,7 +46,7 @@ func main() {
 	var cfg config
 	fs := flag.NewFlagSet("spacecat serve", flag.ExitOnError)
 	fs.StringVar(&cfg.dir, "dir", "", "state directory (required)")
-	fs.StringVar(&cfg.socket, "socket", spacecat.DefaultSocket, "Unix socket the agents of this host talk to")
+	fs.StringVar(&cfg.socket, "socket", client.DefaultSocket, "Unix socket the agents of this host talk to")
 	fs.BoolVar(&cfg.tailnet, "tailnet", false, "serve browsers on the tailnet, as node spacecat-<host>")
 	fs.StringVar(&cfg.baseURL, "base-url", "", "address browsers use, when not on the tailnet")
 	fs.Var((*devFlags)(&cfg.dev), "dev", "ADDR=USER: serve browsers on ADDR without TLS, every request acting as USER (testing only; repeatable)")

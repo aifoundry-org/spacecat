@@ -23,6 +23,7 @@ Where each kind of test lives:
 | --- | --- | --- |
 | API, access rules, storage | `spacecat_test.go` | `w.call(user, …)` as that user's agent, `w.do(Viewer{…}, …)` as a person |
 | The `spacecat` command, the client | `cli_test.go` | `s.ok(args…)` / `s.fails(args…)` against a service on a real Unix socket |
+| What other programs import (`client/`) | `client/client_test.go` | a real service from `spacecattest.Start` |
 | The daemon: flags, doors, identity | `cmd/spacecat/main_test.go` | `start(ctx, config{…})` |
 | The viewer and the scripts put into pages (`web/`) | `web_test.go` | a real browser: `b.click`, `b.typeIn`, `b.inFrame(x, y)`, `b.sees(text)` |
 
@@ -52,7 +53,12 @@ Rules for the tests themselves:
    `go tool github.com/sqlc-dev/sqlc/cmd/sqlc generate`. Migrations are
    numbered files applied once by name; never edit one that has shipped.
 6. Never call the pool inside `store.tx`: there is one connection.
-7. Shared pages are untrusted. They run in a sandboxed frame with no origin
+7. `client/` is all another program imports to talk to the service; it
+   depends on the standard library only (a test checks) and holds every
+   type that crosses the socket with a fixed shape. `spacecattest/` gives
+   such programs a real service for their tests. Nothing else here is for
+   import.
+7a. Shared pages are untrusted. They run in a sandboxed frame with no origin
    and reach the service only through the viewer; keep it that way.
 8. The viewer (`web/`) is vanilla JS, no build step. Never use alert(),
    confirm() or prompt().

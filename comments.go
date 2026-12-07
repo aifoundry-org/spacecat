@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aifoundry-org/spacecat/client"
 	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
@@ -300,23 +301,6 @@ func (s *Server) handleReact(w http.ResponseWriter, r *http.Request) error {
 
 // --- the owner's Shelley takes comments that mention @shelley ---
 
-// Mention is a comment asking the Shelley that published a page for something.
-type Mention struct {
-	ID             int64  `json:"id"`
-	ThreadID       int64  `json:"thread_id"`
-	Owner          string `json:"owner"`
-	Slug           string `json:"slug"`
-	Title          string `json:"title"`
-	ConversationID string `json:"conversation_id"`
-	Author         string `json:"author"`
-	Agent          bool   `json:"agent"`
-	Block          string `json:"block,omitempty"`
-	BlockText      string `json:"block_text,omitempty"`
-	Quote          string `json:"quote,omitempty"`
-	Body           string `json:"body"`
-	URL            string `json:"url"`
-}
-
 // handleInbox returns the caller's undelivered mentions, waiting up to
 // ?wait= seconds for one to arrive.
 func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
@@ -335,9 +319,9 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if len(rows) > 0 {
-			out := []Mention{}
+			out := []client.Mention{}
 			for _, c := range rows {
-				m := Mention{
+				m := client.Mention{
 					ID: c.ID, ThreadID: c.ID, Owner: c.Owner, Slug: c.Slug, Title: c.Title, ConversationID: c.ConversationID,
 					Author: c.Author, Agent: c.Agent, Block: c.Block, BlockText: c.BlockText, Quote: c.Quote, Body: c.Body,
 					URL: s.BaseURL() + "/@" + c.Owner + "/" + c.Slug,
@@ -358,7 +342,7 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) error {
 		select {
 		case <-ch:
 		case <-deadline.C:
-			writeJSON(w, 200, []Mention{})
+			writeJSON(w, 200, []client.Mention{})
 			return nil
 		case <-r.Context().Done():
 			return nil
