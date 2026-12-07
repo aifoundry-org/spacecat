@@ -60,15 +60,15 @@ block, a long precise description.
 
 | Need | Where |
 |---|---|
-| Design standards for the model | `shelley share guide [TOPIC]`, from `share/guide/*.md`: index, design, charts, interactive, decks, math, images, looks. The `sharing` skill sends the model there |
+| Design standards for the model | `spacecat guide [TOPIC]`, from `share/guide/*.md`: index, design, charts, interactive, decks, math, images, looks. The `sharing` skill sends the model there |
 | Verify before showing | a step in the guide: screenshot at 1280 and 390 px with the browser tool |
 | Lint at publish | `share/lint.go`; `publish` prints the warnings |
-| Saved looks | `shelley share look list\|show\|save\|delete`; readable by every user |
+| Saved looks | `spacecat look list\|show\|save\|delete`; readable by every user |
 | Named parts | `data-part` and `data-part-label`, honoured by `anchor.js`, which also follows pages that redraw |
 | Full-window pages | the page sits below the viewer's bar; the pin button moved into the bar |
 | Links to a view | the page's `location.hash` is mirrored into the viewer's address |
 
 Not built: maths and decks as service features (the guide gives
 self-contained patterns instead), image generation, and an MCP server.
-Shelley's agents reach the service with `shelley share`; MCP would matter
+Shelley's agents reach the service with `spacecat`; MCP would matter
 only for other agents.

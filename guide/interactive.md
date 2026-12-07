@@ -59,7 +59,7 @@ stable name and the comment stays with the part:
 ```
 
 Use the same name every time you draw the part. Names are paths, broad to
-narrow. `shelley share comments` then shows `part:chip/shire-3` and the
+narrow. `spacecat comments` then shows `part:chip/shire-3` and the
 label, which tells you exactly what the reader meant.
 
 ## Code

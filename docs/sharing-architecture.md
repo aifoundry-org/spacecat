@@ -21,11 +21,11 @@ owns.
        │  HTTPS over the tailnet                        │
        ▼                                                ▼
  ┌───────────────────────────────────────────────────────────────┐
- │ shelley-share   (one per machine, its own unprivileged user)  │
+ │ spacecat   (one per machine, its own unprivileged user)  │
  │                                                               │
  │  browser door: tsnet node share-<host>, port 443              │
  │     caller = tailnet login of the connection (WhoIs)          │
- │  agent door: /run/shelley-share/share.sock                    │
+ │  agent door: /run/spacecat/spacecat.sock                    │
  │     caller = UNIX user owning the connecting process          │
  │                                                               │
  │  one HTTP API behind both doors                               │
@@ -35,16 +35,16 @@ owns.
        │  Unix socket                                   │  Unix socket
  ┌─────┴──────────────┐                        ┌────────┴───────────┐
  │ ann's Shelley      │                        │ bob's Shelley      │
- │  - Share button    │                        │  - `shelley share` │
- │  - `shelley share` │                        │    run by the model│
+ │  - Share button    │                        │  - `spacecat` │
+ │  - `spacecat` │                        │    run by the model│
  │  - inbox poller    │                        │  - inbox poller    │
  └────────────────────┘                        └────────────────────┘
 ```
 
 | Piece | Code | Runs as |
 |---|---|---|
-| The service: store, API, viewer | `share/`, `cmd/shelley-share` | a system service, one per machine |
-| Command-line client | `share/cli.go`, reached as `shelley share` | whoever runs it |
+| The service: store, API, viewer | `share/`, `cmd/spacecat` | a system service, one per machine |
+| Command-line client | `share/cli.go`, reached as `spacecat` | whoever runs it |
 | Share button backend and inbox poller | `server/share.go` | each user's Shelley server |
 | Share button | `ui/src/vue/components/tools/OutputIframeTool.vue` | the user's browser, in Shelley's UI |
 | What the model knows | `skills/builtin/sharing/SKILL.md` | part of every Shelley |
@@ -73,7 +73,7 @@ are refused.
 
 **Joining the two.** A tailnet login and a UNIX username are different
 names for the same person, and the service cannot guess the mapping. The
-user proves it once: `shelley share link` asks the service, over the socket
+user proves it once: `spacecat link` asks the service, over the socket
 and therefore as the UNIX user, for a one-time code valid for ten minutes.
 Opening the printed address in a browser, and therefore as the tailnet
 login, binds the two. Until then the browser is known by its login, and
@@ -85,7 +85,7 @@ the machine.
 
 ## Data
 
-All state is under one directory (`/var/lib/shelley-share`).
+All state is under one directory (`/var/lib/spacecat`).
 
 - `pages/<owner>/<slug>.git`, one bare git repository per page, holding its
   files and their history. Each commit on `main` is a version; version N is
@@ -245,7 +245,7 @@ things over HTTPS, so a page can tell an outside server who opened it.
 Share pages only with people you would tell that.
 
 The owner reads answers in the viewer (the answers chip: a table per
-collection and a CSV download) or with `shelley share records PAGE`.
+collection and a CSV download) or with `spacecat records PAGE`.
 
 ## Notices
 
@@ -273,7 +273,7 @@ its own Shelley server (`POST /api/share/publish`), which publishes over the
 socket and returns the page's address. The conversation's id goes along.
 The card then shows the address; who may open it is decided in the viewer.
 
-### 2. Publisher and reader, by the model: `shelley share`
+### 2. Publisher and reader, by the model: `spacecat`
 
 The `sharing` skill tells the model when and how to use the command: publish
 a file or folder, share with the people the user named, post a "working on
@@ -282,7 +282,7 @@ and resolve. The command reads `SHELLEY_CONVERSATION_ID` from the
 environment the bash tool provides, so pages published by the model are
 tied to their conversation without the model doing anything.
 
-This is also how one user's Shelley consumes another's work: `shelley share
+This is also how one user's Shelley consumes another's work: `spacecat
 read @ann/plan` returns the source, not a rendering.
 
 ### 3. Listener: the inbox poller
@@ -301,7 +301,7 @@ belongs to its user. Shelley pulls.
 
 ### 4. Respondent: answering in the thread
 
-The model, guided by the skill, replies with `shelley share reply`, or edits
+The model, guided by the skill, replies with `spacecat reply`, or edits
 the source, publishes a new version and then replies. Open tabs show the
 reply and reload to the new version within a second.
 
@@ -325,11 +325,11 @@ the control; the wording is a second line, not the first.
 
 ## A page's life, end to end
 
-1. Ann asks her Shelley for a report. It runs `shelley share working
+1. Ann asks her Shelley for a report. It runs `spacecat working
    q3 "Pulling the numbers"`; the service creates the page with no version.
-   Ann sends Bob the address after `shelley share grant q3 bob`.
+   Ann sends Bob the address after `spacecat grant q3 bob`.
 2. Bob opens it and sees "Shelley is working on it" with the current step.
-3. Ann's Shelley runs `shelley share publish q3.html`. Version 1 exists; the
+3. Ann's Shelley runs `spacecat publish q3.html`. Version 1 exists; the
    status clears; Bob's tab loads the page by itself.
 4. Bob selects a few words and comments "@shelley is this p95 or p99?". He
    is a viewer, so it waits. Ann sees it and presses "Send to Shelley".
@@ -338,7 +338,7 @@ the control; the wording is a second line, not the first.
 6. The model fixes the label, publishes version 2 with `-m`, and replies in
    the thread. Bob's tab shows version 2 and the reply.
 7. Bob asks his own Shelley to compare the report with his data. It runs
-   `shelley share read @ann/q3` and works from the source.
+   `spacecat read @ann/q3` and works from the source.
 
 ## Deployment modes
 
@@ -358,7 +358,7 @@ The agent door is the same in both.
 - **The administrator sees everything.** The service's user owns all
   pages; root can read them.
 - **Availability is tied to the service.** A Shelley works without it; the
-  Share button is hidden and `shelley share` reports that it is unreachable.
+  Share button is hidden and `spacecat` reports that it is unreachable.
 - **The tailnet door has not been run on a real tailnet yet**, and the
   package has not been built. Both were developed on a machine with
   neither.
@@ -368,7 +368,7 @@ The agent door is the same in both.
 ## The API as a contract
 
 `share/API.md` lists every route, the objects, the error codes and the rules
-for changing them. The API has a version number (`Share-Api`, now 1) that
+for changing them. The API has a version number (`Spacecat-Api`, now 1) that
 goes up only for changes an existing client would trip on; the service keeps
 answering the previous number for a release, so it and the Shelleys can be
 upgraded in either order. The share service imports nothing from the rest of

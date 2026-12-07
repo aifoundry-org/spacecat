@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"database/sql"
@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 // Looks are saved style notes. Anyone may read any of them, so a team can
@@ -27,7 +27,7 @@ func (s *Server) handleLooks(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) handleLook(w http.ResponseWriter, r *http.Request) error {
 	l, err := s.store.q.GetLook(r.Context(), sharedb.GetLookParams{Owner: r.PathValue("owner"), Name: r.PathValue("name")})
 	if errors.Is(err, sql.ErrNoRows) {
-		return errf(404, "not_found", "No such look. List them with `shelley share look list`.")
+		return errf(404, "not_found", "No such look. List them with `spacecat look list`.")
 	}
 	if err != nil {
 		return err

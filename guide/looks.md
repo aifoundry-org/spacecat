@@ -5,10 +5,10 @@ appear. Every user of this machine can read every look, so a team can keep
 one.
 
 ```bash
-shelley share look list
-shelley share look show acme            # yours
-shelley share look show @tanya/acme     # someone else's
-shelley share look save acme look.md
+spacecat look list
+spacecat look show acme            # yours
+spacecat look show @tanya/acme     # someone else's
+spacecat look save acme look.md
 ```
 
 ## Following one

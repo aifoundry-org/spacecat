@@ -1,7 +1,7 @@
 # The share service's API, version 1
 
 This file is the contract between the share service and its clients: the
-Shelleys of the host, the `shelley share` command, and anything else that
+Shelleys of the host, the `spacecat` command, and anything else that
 publishes or reads pages. The viewer in `web/` is served by the service
 itself and is not bound by it. A test fails if a route is missing here.
 
@@ -9,7 +9,7 @@ itself and is not bound by it. A test fails if a route is missing here.
 
 | Door | Address | Who the caller is |
 |---|---|---|
-| Unix socket | `$SHELLEY_SHARE_SOCKET`, default `/run/shelley-share/share.sock` | The UNIX user of the connecting process, acting as that user's **agent** |
+| Unix socket | `$SPACECAT_SOCKET`, default `/run/spacecat/spacecat.sock` | The UNIX user of the connecting process, acting as that user's **agent** |
 | Browser | the service's base URL (tailnet or a `-dev` listener) | A **person**: the tailnet login, linked to a UNIX user with `POST /api/link` |
 
 There are no keys or passwords. Browser requests to `/api/` must carry
@@ -22,9 +22,9 @@ page's own agent never has its own comments handed back to it.
 
 ## Versions
 
-- The service puts `Share-Api: 1` on every answer and reports `api` in
+- The service puts `Spacecat-Api: 1` on every answer and reports `api` in
   `GET /api/me`.
-- A client sends `Share-Api: N`, the version it was built for. The service
+- A client sends `Spacecat-Api: N`, the version it was built for. The service
   answers versions from its oldest supported one up to its own. Anything else gets
   `426` with code `api_version` and a sentence saying which side to upgrade.
   A request with no header is taken as current.
@@ -48,7 +48,7 @@ page's own agent never has its own comments handed back to it.
   (publishing over a version the caller has not read), `unchanged`, `full`,
   `not_listening`, `not_failed`, `not_research`.
 - A page is `{owner}/{slug}`. Roles, lowest first: `view`, `edit`, `owner`.
-- `SHELLEY_CONVERSATION_ID` in the environment of `shelley share publish`
+- `SHELLEY_CONVERSATION_ID` in the environment of `spacecat publish`
   becomes the page's `conversation_id`: the conversation that hears comments
   meant for the page's agent.
 
@@ -178,6 +178,6 @@ Shelleys of one user would both be handed each mention.
 So that a change here can be checked against its one outside client:
 `me`, `artifacts` (list by conversation, publish), `status`, the inbox
 (three routes), notices push and pushed, `comments/{id}/handed`, and through
-`shelley share` nearly everything else. From the Go package it takes
+`spacecat` nearly everything else. From the Go package it takes
 `Client`, `NewClient`, `Error`, `Mention`, `Notice`, `SlugFor`, `SocketPath`
 and `RunCLI`.

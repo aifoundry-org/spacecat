@@ -88,11 +88,11 @@ draw(); share.records.onChange(draw);
 
 - The owner sees an **answers** chip in the viewer's bar: a table for each
   collection, with a CSV download.
-- You: `shelley share records PAGE [-collection C] [-json]`.
+- You: `spacecat records PAGE [-collection C] [-json]`.
 - The owner is told of each new answer along with comments:
-  `shelley share notices`.
-- To seed or correct: `shelley share record add PAGE COLLECTION key=value…`
-  and `shelley share record delete PAGE ID`.
+  `spacecat notices`.
+- To seed or correct: `spacecat record add PAGE COLLECTION key=value…`
+  and `spacecat record delete PAGE ID`.
 
 Records stay when you publish a new version. Keep collection and field
 names the same across versions, or old answers stop matching the form.

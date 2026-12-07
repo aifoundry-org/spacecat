@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 // Notices are what a person should hear about: a comment on their page, a

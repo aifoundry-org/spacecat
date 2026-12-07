@@ -11,7 +11,7 @@ five seconds whether to read it. Build for that person.
    can this be seen instead of read? Numbers become tiles and charts, steps
    become a timeline, structure becomes a diagram, options become a table.
    Prose carries only what a picture cannot: why, so what, what next.
-3. **Check for a saved look**: `shelley share look list`. If the user named
+3. **Check for a saved look**: `spacecat look list`. If the user named
    one, or has exactly one, read it and follow it.
 4. **Write one self-contained HTML file.** CSS in a `<style>` tag, scripts
    inline, data inline. Pictures go beside it in a folder you publish whole.
@@ -23,7 +23,7 @@ five seconds whether to read it. Build for that person.
    without labels, anything under 14 px. Click every control once.
 7. Give the user the address, once.
 
-For a job that takes more than a minute, run `shelley share working SLUG
+For a job that takes more than a minute, run `spacecat working SLUG
 "what you are doing"` first and give the user the address straight away.
 
 ## Rules that always hold
@@ -41,7 +41,7 @@ For a job that takes more than a minute, run `shelley share working SLUG
 
 Read the ones your page needs, before you write it.
 
-| Run `shelley share guide …` | When the page has |
+| Run `spacecat guide …` | When the page has |
 |---|---|
 | `design` | always: layout, type, colour, writing |
 | `charts` | numbers |

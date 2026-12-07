@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"database/sql"
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 // Records are what a page's readers save through it: a form's answers, a

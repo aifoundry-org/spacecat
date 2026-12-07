@@ -1,7 +1,7 @@
 // Package share is the host-wide service through which the Shelleys of one
 // machine publish pages and Markdown for people and other Shelleys to read
 // and comment on. See docs/sharing.md.
-package share
+package spacecat
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 //go:generate go tool github.com/sqlc-dev/sqlc/cmd/sqlc generate -f ../sqlc.yaml

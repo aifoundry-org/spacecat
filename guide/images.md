@@ -28,7 +28,7 @@ curl -sL "$FILE_URL" -o /tmp/raw.jpg
 # ImageMagick, if installed; any tool that resizes will do.
 # 1600 px wide is enough for a full-width picture, 800 px for one in the text. Never enlarge.
 convert /tmp/raw.jpg -resize '1600x>' -strip -quality 82 page/img/hero.jpg
-shelley share publish ./page
+spacecat publish ./page
 ```
 
 Aim for under 300 KB each. Many pictures: `loading="lazy"` on all but the

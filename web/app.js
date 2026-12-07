@@ -99,12 +99,13 @@ document.addEventListener("keydown", (e) => {
 async function dashboard() {
   const [me, list, notices] = await Promise.all([api("GET", "/me"), api("GET", "/artifacts"), api("GET", "/notices")]);
   const said = (n) => (n.agent ? "🐚 " : "") + ({ comment: "commented on", reply: "replied on", mention: "mentioned you on", failed: "could not answer a comment on", shared: "shared with you", record: "answered" })[n.kind];
-  document.title = "Shared pages";
+  document.title = "spacecat";
   app.replaceChildren(h("div", { class: "dash" },
-    h("h1", null, "🐚 Shared pages"),
+    brand(),
+    h("h1", null, "Shared pages"),
     h("p", { class: "me" }, "You are ", h("b", null, handle(me.name)), ". ",
       me.name.includes("@")
-        ? ["To see the pages of your own account on this machine, run ", h("code", null, "shelley share link"), " in a terminal there and open the link it prints."]
+        ? ["To see the pages of your own account on this machine, run ", h("code", null, "spacecat link"), " in a terminal there and open the link it prints."]
         : "Pages you published, and pages shared with you."),
     notices.length > 0 && h("section", { class: "news" },
       h("div", { class: "row" }, h("h2", null, "New for you"), h("span", { class: "spacer" }),
@@ -142,7 +143,7 @@ async function viewer(owner, slug) {
   try {
     [S.me, S.art, S.threads] = await Promise.all([api("GET", "/me"), api("GET", S.path), api("GET", S.path + "/comments")]);
   } catch (e) {
-    app.replaceChildren(h("div", { class: "dash" }, h("h1", null, "🐚 Can't open this page"), h("p", { class: "me" }, e.message), h("a", { href: "/" }, "Your shared pages")));
+    app.replaceChildren(h("div", { class: "dash" }, brand(), h("h1", null, "Can't open this page"), h("p", { class: "me" }, e.message), h("a", { href: "/" }, "Your shared pages")));
     return;
   }
   frame = h("iframe", { title: "Shared page", sandbox: "allow-scripts allow-forms allow-popups allow-downloads allow-modals", allow: "fullscreen; clipboard-write" });
@@ -247,11 +248,20 @@ function setPin(on) { S.pin = on; render(); }
 const canEdit = () => S.art.role === "owner" || S.art.role === "edit";
 const openCount = () => S.threads.filter((t) => !t.resolved).length;
 
+// The service's name and mark, as on the dashboard.
+const brand = () => h("a", { class: "brand", href: "/" }, h("img", { src: "/static/logo.svg", alt: "" }), "spacecat");
+
+// The cat in flight, shown while a page is being made.
+const flight = () => h("div", { class: "flight", "aria-hidden": "true" },
+  [[12, 18], [78, 12], [55, 78], [90, 60], [30, 70], [40, 24]].map(([x, y], i) => h("i", { class: "star", style: `left:${x}%;top:${y}%;animation-delay:${i * 0.23}s` })),
+  h("span", { class: "trail" }, Array.from({ length: 10 }, () => h("i"))),
+  h("img", { src: "/static/cat.svg", alt: "" }));
+
 function renderBar() {
   const a = S.art;
   const n = openCount();
   put(barEl,
-    h("a", { class: "icon", href: "/", title: "All shared pages", "aria-label": "All shared pages" }, "←"),
+    h("a", { class: "logo", href: "/", title: "All shared pages", "aria-label": "All shared pages" }, h("img", { src: "/static/cat.svg", alt: "" })),
     h("button", { class: "title", title: canEdit() ? "Rename" : a.title, onclick: canEdit() ? rename : null }, a.title),
     h("span", { class: "owner" }, handle(a.owner)),
     h("button", { class: "chip", title: "Who can open this. Opens sharing.", onclick: shareDialog },
@@ -417,7 +427,7 @@ function renderOverlay() {
     const st = a.status || { text: "Getting started", done: [], since: a.updated_at };
     const secs = Math.max(0, Math.floor((Date.now() - new Date(st.since)) / 1000));
     kids.push(h("div", { class: "working-card" }, h("div", { class: "card" },
-      h("span", { class: "shell" }, "🐚"),
+      flight(),
       h("h1", null, "Shelley is working on it"),
       h("div", { class: "sub" }, a.title, a.description ? " — " + a.description : ""),
       h("div", { class: "step" }, st.text, "…"),

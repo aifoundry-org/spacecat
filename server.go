@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 //go:embed web
@@ -818,7 +818,7 @@ func hasRead(ctx context.Context, q *sharedb.Queries, a sharedb.Artifact, v View
 	}
 	if seen < latest.Number {
 		return errf(409, "conflict",
-			"@%s/%s is at version %d, by %s, which you have not read. Read it with `shelley share read @%s/%s`, carry your change over, and publish again; or pass -replace to overwrite it.",
+			"@%s/%s is at version %d, by %s, which you have not read. Read it with `spacecat read @%s/%s`, carry your change over, and publish again; or pass -replace to overwrite it.",
 			a.Owner, a.Slug, latest.Number, latest.Author, a.Owner, a.Slug)
 	}
 	return nil
@@ -1002,7 +1002,7 @@ func (s *Server) handleDeleteGrant(w http.ResponseWriter, r *http.Request) error
 func (s *Server) handleMintLink(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
 	if !v.Agent {
-		return errf(403, "forbidden", "Run `shelley share link` in a terminal on the host; it prints a link to open here.")
+		return errf(403, "forbidden", "Run `spacecat link` in a terminal on the host; it prints a link to open here.")
 	}
 	code := rand.Text()
 	if err := s.store.q.CreateLinkCode(r.Context(), sharedb.CreateLinkCodeParams{
@@ -1021,7 +1021,7 @@ func (s *Server) handleLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	name, err := s.store.q.TakeLinkCode(r.Context(), r.URL.Query().Get("code"))
 	if errors.Is(err, sql.ErrNoRows) {
-		return errf(404, "not_found", "This link was used already or has expired. Run `shelley share link` again.")
+		return errf(404, "not_found", "This link was used already or has expired. Run `spacecat link` again.")
 	}
 	if err != nil {
 		return err

@@ -1,6 +1,6 @@
 // Loaded first in every shared page: window.share, the page's way to save
 // what its readers enter. The page is sandboxed and cannot reach the service;
-// the viewer around it saves in the reader's name. See `shelley share guide forms`.
+// the viewer around it saves in the reader's name. See `spacecat guide forms`.
 (() => {
   const inViewer = window.parent !== window;
   const waiting = new Map();

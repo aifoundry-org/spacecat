@@ -149,19 +149,19 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
     <li data-on="ab bb svc as bs w-ab w-bb w-as w-bs"><h3>The whole picture</h3>
       <p>Browsers come in over the tailnet, Shelleys over a Unix socket. The service never calls out: every arrow starts at a client.</p></li>
     <li data-on="as svc w-as" data-dir="w-as:↑"><h3>1 · Ann's Shelley opens a "working on it" page</h3>
-      <p><code>shelley share working q3 "Pulling the numbers"</code> creates the page with no version yet. Ann grants Bob access and sends him the address.</p></li>
+      <p><code>spacecat working q3 "Pulling the numbers"</code> creates the page with no version yet. Ann grants Bob access and sends him the address.</p></li>
     <li data-on="bb svc w-bb" data-dir="w-bb:↓"><h3>2 · Bob opens the address</h3>
       <p>He sees "Shelley is working on it" and the current step. His tab holds an event stream open.</p></li>
     <li data-on="as svc bb w-as w-bb" data-dir="w-as:↑ w-bb:↑"><h3>3 · Version 1 is published</h3>
-      <p><code>shelley share publish q3.html</code>. The status clears and Bob's tab loads the report by itself.</p></li>
+      <p><code>spacecat publish q3.html</code>. The status clears and Bob's tab loads the report by itself.</p></li>
     <li data-on="bb svc ab w-bb w-ab" data-dir="w-bb:↓ w-ab:↑"><h3>4 · Bob asks a question; Ann lets it through</h3>
       <p>Bob selects a few words and writes "@shelley is this p95 or p99?". He is a viewer, so the comment waits until Ann presses <b>Send to Shelley</b>.</p></li>
     <li data-on="svc as w-as" data-dir="w-as:↓"><h3>5 · Ann's Shelley collects it</h3>
       <p>Her Shelley was already waiting on its inbox. It injects the comment into the conversation that made the report, and the thread shows "Shelley has it".</p></li>
     <li data-on="as svc bb w-as w-bb" data-dir="w-as:↑ w-bb:↑"><h3>6 · The model fixes the page and answers</h3>
-      <p>It publishes version 2 and runs <code>shelley share reply</code>. Bob's tab reloads to version 2 and shows the reply.</p></li>
+      <p>It publishes version 2 and runs <code>spacecat reply</code>. Bob's tab reloads to version 2 and shows the reply.</p></li>
     <li data-on="bs svc w-bs" data-dir="w-bs:↑"><h3>7 · Bob's Shelley reads the source</h3>
-      <p><code>shelley share read @ann/q3</code> returns the file as published, not a rendering, so Bob's Shelley can work from it.</p></li>
+      <p><code>spacecat read @ann/q3</code> returns the file as published, not a rendering, so Bob's Shelley can work from it.</p></li>
   </ol>
 </section>
 
@@ -174,7 +174,7 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
     <tr><td><b>Name you get</b></td><td>UNIX username, <code>ann</code></td><td>tailnet login, <code>ann@example.com</code></td></tr>
     <tr><td><b>Marked as</b></td><td>an agent</td><td>a person</td></tr>
   </table></div>
-  <p style="margin-top:1rem">The two names are joined once per person. <code>shelley share link</code> asks for a ten-minute code over the socket, as the UNIX user; opening the printed address in a browser, as the tailnet login, binds them.</p>
+  <p style="margin-top:1rem">The two names are joined once per person. <code>spacecat link</code> asks for a ten-minute code over the socket, as the UNIX user; opening the printed address in a browser, as the tailnet login, binds them.</p>
 </section>
 
 <section>
@@ -208,7 +208,7 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
 
 <section>
   <h2>The model learns from one short skill and nine guides it reads on demand</h2>
-  <p>The <code>sharing</code> skill is always listed to the model and loaded when a task calls for it. It says how to publish and answer comments, and sends the model to <code>shelley share guide TOPIC</code> before it builds a page. The guides ship inside the <code>shelley</code> binary, from <code>share/guide/</code>.</p>
+  <p>The <code>sharing</code> skill is always listed to the model and loaded when a task calls for it. It says how to publish and answer comments, and sends the model to <code>spacecat guide TOPIC</code> before it builds a page. The guides ship inside the <code>shelley</code> binary, from <code>share/guide/</code>.</p>
   <div class="wide"><table>
     <tr><th>Guide</th><th>Read when the page has</th><th>Covers</th><th class="r">Size</th></tr>
     <tr data-part="guides/index"><td><code>index</code></td><td>always, first</td><td>the seven steps, the rules that always hold, the topic list</td><td class="r">2.5 KB</td></tr>
@@ -221,7 +221,7 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
     <tr data-part="guides/images"><td><code>images</code></td><td>pictures</td><td>licensed sources, shrinking, publishing beside the page, credits</td><td class="r">1.9 KB</td></tr>
     <tr data-part="guides/looks"><td><code>looks</code></td><td>a house style</td><td>following a saved look, writing one</td><td class="r">1.3 KB</td></tr>
   </table></div>
-  <p class="small" style="margin-top:.8rem">Read them in full on the <a href="https://share.example/@exedev/authoring-guide" target="_blank" rel="noopener">authoring guide page</a>, or run <code>shelley share guide design</code>.</p>
+  <p class="small" style="margin-top:.8rem">Read them by running <code>spacecat guide design</code>.</p>
 </section>
 
 <section>
@@ -247,7 +247,7 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
 
   <div class="cards" style="margin-top:1.2rem">
     <div class="card"><p class="label">Only in spacesheep's</p><h3>A platform to build on</h3><p>Booking and invite pages, server-side code with secrets and model calls, live data streams, PDF export and signatures, edits pushed live.</p></div>
-    <div class="card"><p class="label">Brought over since</p><h3>Forms, notices, conversations</h3><p>Pages keep what readers enter (<a href="https://share.example/@exedev/team-lunch" target="_blank" rel="noopener">try the lunch poll</a>). Comments, replies and answers reach each person through their own Shelley's notifications. A conversation's Export page can publish the transcript after the user trims it.</p></div>
+    <div class="card"><p class="label">Brought over since</p><h3>Forms, notices, conversations</h3><p>Pages keep what readers enter (see the lunch poll example). Comments, replies and answers reach each person through their own Shelley's notifications. A conversation's Export page can publish the transcript after the user trims it.</p></div>
     <div class="card"><p class="label">Only in ours</p><h3>Rules for a shared machine</h3><p>How a comment from another user reaches the model and what it may do with it, reading a colleague's page as source, and what the page's sandbox forbids.</p></div>
   </div>
   <p class="small" style="margin-top:.8rem">The gap that matters for how pages look is the design advice, and it is the cheapest to close: it is words. The platform features are code in the service.</p>
@@ -290,7 +290,7 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
       <tr><td><code>links</code>, <code>link_codes</code></td><td>tailnet login → username, and the codes that create a link</td></tr>
       <tr><td><code>looks</code></td><td>saved style notes</td></tr>
     </table></div>
-    <p class="small">Everything lives in <code>/var/lib/shelley-share</code>. Versions are never rewritten; restoring one publishes it again as the newest.</p>
+    <p class="small">Everything lives in <code>/var/lib/spacecat</code>. Versions are never rewritten; restoring one publishes it again as the newest.</p>
   </details>
   <details><summary>How comments stay attached to the page</summary>
     <p>The service appends one script to every page. It names each block by its tag and a hash of its words, or by the author's <code>data-part</code>, draws count markers, and highlights quoted words without touching the page's DOM. A comment also stores the block's text and the quote, which is what an agent reading from the command line sees.</p>
@@ -305,7 +305,7 @@ ul{margin:0;padding-left:1.2em}li{margin:.25rem 0}
   </details>
   <details><summary>Where the code is</summary>
     <ul>
-      <li><code>share/</code>, <code>cmd/shelley-share</code>: the service, its viewer, the command-line client</li>
+      <li><code>share/</code>, <code>cmd/spacecat</code>: the service, its viewer, the command-line client</li>
       <li><code>server/share.go</code>: Share button backend and the inbox loop</li>
       <li><code>skills/builtin/sharing/SKILL.md</code>, <code>share/guide/</code>: what the model is told</li>
       <li><code>docs/sharing-architecture.md</code>: this page as prose</li>

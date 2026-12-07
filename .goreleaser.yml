@@ -1,0 +1,76 @@
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: spacecat
+    binary: spacecat
+    main: ./cmd/spacecat
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+
+archives:
+  - formats:
+      - binary
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- .Os }}_
+      {{- .Arch }}
+
+nfpms:
+  - package_name: spacecat
+    formats:
+      - deb
+    # Each page's files and versions live in a git repository.
+    dependencies:
+      - git
+      - ca-certificates
+    vendor: nekko.ai
+    homepage: https://github.com/aifoundry-org/spacecat
+    maintainer: nekko.ai <support@nekko.ai>
+    description: Pages shared between the users of one machine and their agents, over Tailscale.
+    license: See LICENSE
+    bindir: /usr/bin
+    contents:
+      - src: packaging/spacecat.service
+        dst: /usr/lib/systemd/system/spacecat.service
+        file_info:
+          mode: 0644
+      - src: docs/sharing.md
+        dst: /usr/share/doc/spacecat/sharing.md
+        file_info:
+          mode: 0644
+    scripts:
+      postinstall: packaging/postinstall.sh
+      preremove: packaging/preremove.sh
+
+checksum:
+  name_template: 'checksums.txt'
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^chore:'
+      - 'typo'
+
+release:
+  github:
+    owner: aifoundry-org
+    name: spacecat
+  draft: false
+  prerelease: auto

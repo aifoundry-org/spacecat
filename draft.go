@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 // A draft is the page's next version, proposed but not yet a version: the

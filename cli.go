@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"context"
@@ -18,10 +18,10 @@ import (
 	"strings"
 	"time"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
-const cliUsage = `usage: shelley share <command>
+const cliUsage = `usage: spacecat <command>
 
 Publish pages (HTML or Markdown) for the other users of this machine and
 their Shelleys, and work with the comments people leave on them.
@@ -56,7 +56,7 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   whoami
 `
 
-// RunCLI implements `shelley share`. It exits the process on failure.
+// RunCLI implements `spacecat`. It exits the process on failure.
 func RunCLI(args []string) {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(os.Stderr, cliUsage)
@@ -64,13 +64,13 @@ func RunCLI(args []string) {
 	}
 	if args[0] == "guide" {
 		if err := printGuide(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "shelley share:", err)
+			fmt.Fprintln(os.Stderr, "spacecat:", err)
 			os.Exit(1)
 		}
 		return
 	}
 	if err := runCLI(context.Background(), NewClient(), args[0], args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "shelley share:", err)
+		fmt.Fprintln(os.Stderr, "spacecat:", err)
 		os.Exit(1)
 	}
 }
@@ -129,7 +129,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	}
 	need := func(pos []string, n int, what string) error {
 		if len(pos) != n {
-			return fmt.Errorf("usage: shelley share %s %s", cmd, what)
+			return fmt.Errorf("usage: spacecat %s %s", cmd, what)
 		}
 		return nil
 	}
@@ -254,7 +254,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			fmt.Println("Fix these and publish again before you show the page.")
 		}
 		if a.Access == "restricted" && *with == "" && a.Version == 1 {
-			fmt.Println("Only you can open it. Share with: shelley share grant " + a.Slug + " USER")
+			fmt.Println("Only you can open it. Share with: spacecat grant " + a.Slug + " USER")
 		}
 		return nil
 
@@ -381,7 +381,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	case "grant", "revoke", "access", "delete", "resolve":
 		pos := parse()
 		if len(pos) == 0 {
-			return fmt.Errorf("usage: shelley share %s PAGE ...", cmd)
+			return fmt.Errorf("usage: spacecat %s PAGE ...", cmd)
 		}
 		path, err := page(pos[0], me.Name)
 		if err != nil {
@@ -542,7 +542,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	case "record":
 		pos := parse()
 		if len(pos) < 3 || (pos[0] != "add" && pos[0] != "delete") {
-			return fmt.Errorf("usage: shelley share record add PAGE COLLECTION KEY=VALUE... | record delete PAGE ID")
+			return fmt.Errorf("usage: spacecat record add PAGE COLLECTION KEY=VALUE... | record delete PAGE ID")
 		}
 		path, err := page(pos[1], me.Name)
 		if err != nil {
@@ -590,7 +590,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 	case "look":
 		pos := parse()
 		if len(pos) == 0 {
-			return fmt.Errorf("usage: shelley share look list|show|save|delete")
+			return fmt.Errorf("usage: spacecat look list|show|save|delete")
 		}
 		switch pos[0] {
 		case "list":
@@ -603,7 +603,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 				fmt.Printf("@%s/%s\t%s\n", l.Owner, l.Name, first)
 			}
 			if len(looks) == 0 {
-				fmt.Println("No looks saved. `shelley share guide looks` says how to write one.")
+				fmt.Println("No looks saved. `spacecat guide looks` says how to write one.")
 			}
 			return nil
 		case "show":
@@ -645,7 +645,7 @@ func runCLI(ctx context.Context, c *Client, cmd string, args []string) error {
 			}
 			return c.Do(ctx, "DELETE", "/api/looks/"+url.PathEscape(pos[1]), nil, nil)
 		}
-		return fmt.Errorf("usage: shelley share look list|show|save|delete")
+		return fmt.Errorf("usage: spacecat look list|show|save|delete")
 	}
 	fmt.Fprint(os.Stderr, cliUsage)
 	os.Exit(2)

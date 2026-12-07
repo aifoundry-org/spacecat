@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"net/http"
@@ -15,7 +15,7 @@ const (
 	minAPIVersion = 1
 	// APIHeader carries the version: the one a client was built for on its
 	// requests, the service's own on every answer.
-	APIHeader = "Share-Api"
+	APIHeader = "Spacecat-Api"
 )
 
 // checkAPI refuses a client built for an API the service does not speak. A

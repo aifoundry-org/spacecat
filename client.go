@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"bytes"
@@ -13,11 +13,11 @@ import (
 )
 
 // DefaultSocket is where the service listens for the Shelleys of the host.
-const DefaultSocket = "/run/shelley-share/share.sock"
+const DefaultSocket = "/run/spacecat/spacecat.sock"
 
-// SocketPath is the service's socket: $SHELLEY_SHARE_SOCKET or DefaultSocket.
+// SocketPath is the service's socket: $SPACECAT_SOCKET or DefaultSocket.
 func SocketPath() string {
-	if p := os.Getenv("SHELLEY_SHARE_SOCKET"); p != "" {
+	if p := os.Getenv("SPACECAT_SOCKET"); p != "" {
 		return p
 	}
 	return DefaultSocket

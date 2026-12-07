@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"fmt"
@@ -72,7 +72,7 @@ func lint(files map[string][]byte, description string) []string {
 	if !lintVisual.MatchString(page) {
 		text := lintTags.ReplaceAllString(lintBlocks.ReplaceAllString(page, " "), " ")
 		if n := len(strings.Fields(text)); n > 400 {
-			out = append(out, fmt.Sprintf("%d words and no chart, diagram, table or picture. Show what can be shown: run `shelley share guide design`.", n))
+			out = append(out, fmt.Sprintf("%d words and no chart, diagram, table or picture. Show what can be shown: run `spacecat guide design`.", n))
 		}
 	}
 	for _, m := range lintWidth.FindAllStringSubmatch(page, -1) {
@@ -83,7 +83,7 @@ func lint(files map[string][]byte, description string) []string {
 	}
 	for _, m := range lintForm.FindAllString(page, -1) {
 		if !strings.Contains(m, "data-share-form") {
-			out = append(out, "A <form> that saves nothing: a page cannot post anywhere. Give it data-share-form=\"NAME\" to keep the answers: run `shelley share guide forms`.")
+			out = append(out, "A <form> that saves nothing: a page cannot post anywhere. Give it data-share-form=\"NAME\" to keep the answers: run `spacecat guide forms`.")
 			break
 		}
 	}

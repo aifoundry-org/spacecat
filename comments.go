@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"database/sql"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"shelley.exe.dev/share/sharedb"
+	"github.com/aifoundry-org/spacecat/sharedb"
 )
 
 // Emoji is the fixed set a comment can be reacted to with.

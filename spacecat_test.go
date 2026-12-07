@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"bytes"
@@ -283,7 +283,7 @@ func TestLinkTailnetLogin(t *testing.T) {
 }
 
 func TestSlugAndDescription(t *testing.T) {
-	if got := SlugFor("Arguing the chip into existence · Hardware/software co-design, 2017–2024"); got != "arguing-the-chip-into-existence" {
+	if got := SlugFor("Arguing the chip into existence · interdisciplinary co-design, 2017–2024"); got != "arguing-the-chip-into-existence" {
 		t.Fatal(got)
 	}
 	if got := SlugFor(strings.Repeat("a", 60)); len(got) != 40 {

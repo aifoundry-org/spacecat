@@ -1,4 +1,4 @@
-package share
+package spacecat
 
 import (
 	"bytes"
@@ -180,7 +180,7 @@ func (r repo) commitTree(ctx context.Context, tree, parent string, author Viewer
 	}
 	env := []string{
 		"GIT_AUTHOR_NAME=" + author.Name, "GIT_AUTHOR_EMAIL=" + author.Name + "@" + host, "GIT_AUTHOR_DATE=" + date,
-		"GIT_COMMITTER_NAME=shelley-share", "GIT_COMMITTER_EMAIL=shelley-share@" + host, "GIT_COMMITTER_DATE=" + date,
+		"GIT_COMMITTER_NAME=spacecat", "GIT_COMMITTER_EMAIL=spacecat@" + host, "GIT_COMMITTER_DATE=" + date,
 	}
 	args := []string{"commit-tree", tree, "-F", "-"}
 	if parent != "" {

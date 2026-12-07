@@ -1,19 +1,18 @@
 # Sharing pages between the users of one machine
 
 When several people each run their own Shelley on one machine (see
-[tailnet.md](tailnet.md)), `shelley-share` gives them a common place for the
+[tailnet.md](tailnet.md)), `spacecat` gives them a common place for the
 pages and Markdown their Shelleys produce: publish a page, pick who can open
 it, and read their comments. Other users' Shelleys read the same pages and
 comments from the command line.
 
-The design follows a study of spacesheep.dev; see
-[sharing-ideas.md](sharing-ideas.md) and [sharing-ui-study.md](sharing-ui-study.md).
+The design follows a study of spacesheep.dev.
 
 ## Install
 
 ```
-sudo apt install ./shelley-share_*.deb
-journalctl -u shelley-share -f     # prints a link once: open it to put the service on your tailnet
+sudo apt install ./spacecat_*.deb
+journalctl -u spacecat -f     # prints a link once: open it to put the service on your tailnet
 ```
 
 The service joins the tailnet as `share-<hostname>` and serves
@@ -28,7 +27,7 @@ they can reach this one:
 Each user then ties their browser to their account on the machine, once:
 
 ```
-shelley share link      # prints a link to open in the browser
+spacecat link      # prints a link to open in the browser
 ```
 
 Until they do, the browser knows them by their tailnet login, and they see
@@ -40,9 +39,9 @@ Ask Shelley to "share this with tanya", or press the Share button on any page
 Shelley shows in a conversation. From a shell:
 
 ```
-shelley share publish report.html -with tanya,omar:edit
-shelley share comments report
-shelley share -h
+spacecat publish report.html -with tanya,omar:edit
+spacecat comments report
+spacecat -h
 ```
 
 The `sharing` skill teaches Shelley the rest.
@@ -60,14 +59,14 @@ the page, and Shelley answers in the thread or publishes a new version.
 
 One daemon with two doors onto the same API:
 
-- **A Unix socket**, `/run/shelley-share/share.sock`, for agents. The caller
+- **A Unix socket**, `/run/spacecat/spacecat.sock`, for agents. The caller
   is whoever owns the connecting process (peer credentials); there are no
   keys or logins.
 - **A tailnet node**, for browsers. The caller is the tailnet user the
   connection comes from, mapped to a UNIX user once linked. Tagged devices
   are refused.
 
-State is in `/var/lib/shelley-share`: a SQLite database and the published
+State is in `/var/lib/spacecat`: a SQLite database and the published
 files, stored by hash. Every publish is a version.
 
 ### What keeps users apart
@@ -102,9 +101,9 @@ files, stored by hash. Every publish is a version.
 ## Development
 
 ```
-go run ./cmd/shelley-share -dir /tmp/share -socket /tmp/share/share.sock \
+go run ./cmd/spacecat -dir /tmp/share -socket /tmp/share/share.sock \
     -base-url http://localhost:8010 -dev 127.0.0.1:8010=$USER -dev 127.0.0.1:8011=tanya
-export SHELLEY_SHARE_SOCKET=/tmp/share/share.sock
+export SPACECAT_SOCKET=/tmp/share/share.sock
 ```
 
 `-dev ADDR=USER` serves the browser door without the tailnet, every request
@@ -116,10 +115,10 @@ SQL lives in `share/schema` and `share/query`; `go generate ./share` runs sqlc.
 
 - A page can keep what readers enter: `<form data-share-form="rsvp">` saves
   itself, and `window.share.records` does the same from a script. The owner
-  sees an answers chip; agents run `shelley share records PAGE`. See
-  `shelley share guide forms`.
+  sees an answers chip; agents run `spacecat records PAGE`. See
+  `spacecat guide forms`.
 - Comments, replies, new shares and answers appear under "New for you" in
-  the list of pages, in `shelley share notices`, and in each user's Shelley
+  the list of pages, in `spacecat notices`, and in each user's Shelley
   notifications.
 - A conversation's Export page has **Share as a page**: it publishes the
   Markdown as it stands in the editor, so the user sees and trims what
@@ -128,9 +127,9 @@ SQL lives in `share/schema` and `share/query`; `go generate ./share` runs sqlc.
 
 ## Pages worth opening
 
-`shelley share guide` prints what Shelley's agents are told about building a
+`spacecat guide` prints what Shelley's agents are told about building a
 page: structure, charts, interactive pages, decks, maths, images. `publish`
-answers with warnings about common mistakes. `shelley share look save NAME
+answers with warnings about common mistakes. `spacecat look save NAME
 FILE` stores a house style that every user's Shelley can follow. See
 [sharing-authoring.md](sharing-authoring.md); an example built this way is
 [examples/sharing-architecture.html](examples/sharing-architecture.html).
