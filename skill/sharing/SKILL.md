@@ -34,8 +34,8 @@ The same guide applies to pages you show in the conversation.
 A page that reports research, an investigation or an exploration is a
 research report, for a team to discuss: run `spacecat guide research`
 first. It lays out what was found, for and against, shows its evidence in
-charts and tables, says how the research went, and keeps strategy apart as
-a stress test; it does not argue for a conclusion, however firmly the user
+charts and tables, says how the research went and who did what, and checks at the end the
+examples and hypotheses people brought; it does not argue for a conclusion, however firmly the user
 leaned towards one. A page that argues a case is made only when asked for.
 
 A page cut out of a website has links that start with `/` and lead nowhere

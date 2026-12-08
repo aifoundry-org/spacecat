@@ -39,7 +39,7 @@ var (
 
 // lintResearch holds a research report to being readable at a glance: a
 // reader sees the shape of the page, its numbers and its evidence without
-// opening anything, and is led from the research to the stress test.
+// opening anything.
 func lintResearch(page string) []string {
 	var out []string
 	if n := len(lintH2.FindAllString(page, -1)); n > 5 && !strings.Contains(page, "<nav") {
@@ -64,9 +64,6 @@ func lintResearch(page string) []string {
 		if n := len(strings.Fields(lintTag.ReplaceAllString(quote[1], " "))); n > 60 {
 			out = append(out, fmt.Sprintf("The page quotes %d words in one block. Do not paste the request: say in a few lines what the research set out to learn, its constraints, and the asker's leaning, labelled as theirs.", n))
 		}
-	}
-	if !strings.Contains(page, `data-go="stress-test"`) {
-		out = append(out, "Nothing at the end of the research leads on to the stress test. Use the starter in `spacecat guide research`: a button with data-go=\"stress-test\" at the end of part one, and one back at the end of part two.")
 	}
 	return out
 }
@@ -135,7 +132,7 @@ func lint(files map[string][]byte, description string) []string {
 	if m := lintKind.FindStringSubmatch(page); m != nil {
 		need := []string{"source-report"}
 		if m[1] == "research" {
-			need = []string{"question", "disagreements", "unknowns", "method", "stress-test"}
+			need = []string{"question", "disagreements", "unknowns", "method", "history"}
 			out = append(out, lintResearch(page)...)
 		}
 		need = slices.DeleteFunc(need, func(part string) bool { return strings.Contains(page, `data-part="`+part+`"`) })

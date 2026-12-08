@@ -27,29 +27,32 @@ what does not fit, and its reader can only agree or distrust it.
   long-lived equipment: market and buyers" is the subject). When the user
   later reframes the work, the title still names the subject.
 - **The user's direction** is what they said later: a preference, a
-  reframing, a hunch. It is one position. Report it as theirs ("The owner's
-  current view: …"), test it like any other, never write it as the page's
-  own voice or headline.
-- **A named company, person or deal** in the request is an example to work
-  through, not the audience and not the goal, unless the user says it is.
+  reframing, a hunch. Report it as theirs ("The owner's current view: …"),
+  never as the page's own voice or headline.
+- **An example is context, not a lens.** A company, a deal, an analogy
+  ("like Broadcom in set-top boxes") or a hunch in the request tells you
+  what kind of answer is wanted. It is not the audience, not the goal, and
+  not something to measure every finding against. Describe the field in its
+  own terms. The example is named once in the question, and checked once at
+  the end (see "Examples and hypotheses, checked"). A page that returns to
+  the example in every section is arguing with the asker instead of
+  informing the team.
 
-## Two parts, kept visibly apart
+## The sections
 
-One page, two tabs (or two files with a link between them), so that a
-reader can stop after the first and think for themselves.
-
-### Part one: the research
+One page, read top to bottom.
 
 | Section | `data-part` | Holds |
 |---|---|---|
 | The question | `question` | the goal, constraints and the asker's leaning, in a few lines (not the request pasted); scope; what was and was not looked at |
 | What was found | `findings/NAME`, one per topic | facts, with the source next to each |
 | Where the evidence disagrees | `disagreements` | sources that contradict each other; for each main finding the strongest thing found against it |
-| Examples | `examples` | real cases, labelled as cases: what each shows and what it cannot show |
+| Cases | `examples` | real cases the research found, labelled as cases: what each shows and what it cannot show |
 | What is not known | `unknowns` | what was not looked for, not found, or only assumed |
 | For the team to settle | `to-settle` | contradictions inside the research itself (two memos, two numbers; a model that says one thing and a report another), as a numbered list: a discussion agenda |
-| What changed and why | `changes` | a table, one row per topic: what the earlier round said, what the later one says, why. Visible, not folded |
 | How this was researched | `method` | see below |
+| Who did what, and where it is heading | `history` | see below |
+| Examples and hypotheses, checked | `checked` | last, and only when people gave any: see below |
 
 ### How this was researched (`data-part="method"`)
 
@@ -70,21 +73,100 @@ who reviewed what, and whether the reviewer was independent of the author.
 A "still open" branch that someone should take up is also a research need:
 file it with `spacecat comment PAGE -block part:method -research "…"`.
 
-### Part two: the stress test (`data-part="stress-test"`)
+### Who did what, and where it is heading (`data-part="history"`)
 
-Planning is here to test the research, not to conclude it.
+Several people read and steer a page. A newcomer must see at once who took
+part, what each of them did, what the page did in response, and which way
+the work is going now. This is a record of the collaboration, not of how
+the conclusions moved: say what was asked, added, questioned and redone,
+and leave the findings to their sections.
 
-- Lay out the options the research leaves open, the owner's direction
-  among them, side by side: for each, what in part one supports it, what
-  argues against it, what it assumes, and what evidence would change the
-  picture.
-- Bring in comparisons and patterns from elsewhere that the conversation
-  raised.
-- For each option ask: is there enough in part one to judge it? Every gap
-  is a research need: `spacecat comment PAGE -block part:stress-test
-  -research "what must be found out"`.
-- **No recommendation.** If the user has stated a view, it appears once, in
-  a box labelled as theirs.
+Gather it from three places before every version: the conversation (each
+message a person wrote, with its time), `spacecat comments PAGE` (who
+commented, who answered, what is open) and `spacecat versions PAGE`.
+
+1. **Heading now**, first and on its own: one or two lines on what the work
+   is currently looking at and who pointed it there, then what is waiting
+   on whom ("Two questions wait for @ann; one research need is not taken
+   up").
+2. **Who took part:** a chip per person and per agent, with what they did
+   in a word or two ("@rvs · asked, redirected twice", "@ann · 3 comments",
+   "Research agents · 32 runs, 5 failed", "Presenter · 6 versions").
+3. **The timeline**, oldest first, one entry per event:
+
+| Part of an entry | Holds |
+|---|---|
+| When | date, and time when several fall on one day |
+| Who | the person's handle, or which agent |
+| Kind | one badge: **Asked**, **Redirected**, **Gave an example**, **Withdrew**, **Commented**, **Answered**, **Researched**, **Page updated** |
+| What | one short line; a person's own words when short ("look forward, not only at today") |
+| Led to | what was added, redone or removed, each linked to its section, and the page version that carries it |
+
+A change of direction is an entry of its own, saying what the focus moved
+from and to ("from today's suppliers to where demand is going") and who
+asked for it. Do not write "the conclusion changed from X to Y". A comment
+nobody has acted on yet is an entry too, with "Led to: nothing yet".
+Material that was removed is named here with who asked and why; nothing
+vanishes without a line.
+
+Use this as it is:
+
+```html
+<style>
+.now{border:1px solid var(--accent,#1d4ed8);border-radius:8px;padding:14px 16px;margin:0 0 16px}
+.now b{display:block;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--accent,#1d4ed8)}
+.who{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:0;list-style:none}
+.who li{border:1px solid #d5d8de;border-radius:999px;padding:4px 12px;font-size:.9rem}
+.timeline{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid #d5d8de}
+.timeline li{position:relative;padding:0 0 22px 18px}
+.timeline li::before{content:"";position:absolute;left:-25px;top:6px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--accent,#1d4ed8)}
+.timeline li.agent::before{border-color:#9aa1ad}
+.timeline .meta{font-size:.85rem;color:#5b6472}
+.timeline .kind{font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border:1px solid currentColor;border-radius:4px;padding:1px 6px;margin-left:6px}
+.timeline .led{font-size:.9rem;color:#5b6472;margin:4px 0 0}
+</style>
+<section id="history" data-part="history">
+  <h2>Who did what, and where it is heading</h2>
+  <p class="now"><b>Heading now</b> … what the work is looking at, who pointed it there, what waits on whom …</p>
+  <ul class="who"><li>@rvs · asked, redirected twice</li><li>Research agents · 32 runs, 5 failed</li></ul>
+  <ol class="timeline">
+    <li><div class="meta">28 Aug, 01:07 · <b>@rvs</b><span class="kind">Asked</span></div>
+      <div>… one line …</div>
+      <p class="led">Led to: <a href="#layers">the layer map</a>, <a href="#costs">costs</a> · version 2</p></li>
+    <li class="agent"><div class="meta">28 Aug · <b>Research agents</b><span class="kind">Researched</span></div>
+      <div>13 studies in parallel; 3 came back empty and were redone.</div></li>
+  </ol>
+</section>
+```
+
+### Examples and hypotheses, checked (`data-part="checked"`)
+
+People bring examples and hunches to research: "this looks like Broadcom
+in set-top boxes", "Lockheed asked for this, so there is a market", "the
+chips run too hot". The findings do not argue with them along the way. At
+the end, once, the page checks each against what was found.
+
+- **Collect them all:** from the first request, from later messages, from
+  comments on the page, whoever gave them. If there are none, leave this
+  section out.
+- **One card each:** who gave it and when (link to its entry in the
+  history); the example or hypothesis in one line, in their words;
+  a verdict; **where it holds**, with links to the findings that show it;
+  **where it does not**, with links; and what the research did not cover.
+- **The verdict is a scale, not yes or no:** *holds*, *mostly holds*,
+  *partly*, *mostly does not hold*, *does not hold*, or *not covered by
+  this research*. Draw it (five segments, the reached ones filled) and say
+  in one sentence what tips it.
+- A hypothesis the research did not cover is a research need: `spacecat
+  comment PAGE -block part:checked -research "what must be found out"`.
+- **Withdrawn examples:** when a person says an example was only an
+  illustration, or asks for it to be dropped, drop it from everything
+  above and record that in the history. Here it gets one line ("withdrawn
+  by @rvs on 28 Aug; checked once below" or, if they asked for it to be
+  gone altogether, no card at all).
+- **No recommendation.** The check says how far each idea is borne out by
+  the evidence. It does not say what to do. That is the team's
+  conversation, or a briefing someone asks for.
 
 ## Easy to read
 
@@ -137,59 +219,14 @@ evidence before reading a sentence.
 - **Look at it** at desktop width and at 390 px before every publish, and
   fix what you see.
 
-### Moving between the two parts
-
-The switch between research and stress test is at the top, stays in reach
-while scrolling, and each part ends with a button to the other, so a
-reader who finishes the research is led on. Use this as it is:
-
-```html
-<style>
-.parts{position:sticky;top:0;z-index:5;display:flex;gap:8px;padding:10px 0;background:var(--bg,#fff)}
-.parts a,.go{font:inherit;font-weight:600;padding:8px 14px;border:1px solid #c9ccd3;border-radius:8px;text-decoration:none;color:inherit;background:none}
-.parts a[aria-current]{background:var(--accent,#1d4ed8);border-color:transparent;color:#fff}
-.go{display:block;margin:48px 0 0;padding:18px;text-align:center;font-size:1.1rem;border-color:var(--accent,#1d4ed8)}
-[data-view]{display:none}
-</style>
-<nav class="parts" aria-label="Parts of this report">
-  <a href="#research" data-go="research">01 Research</a>
-  <a href="#stress-test" data-go="stress-test">02 Stress test</a>
-</nav>
-<div data-view="research">
-  … part one …
-  <a class="go" href="#stress-test" data-go="stress-test">Continue to the stress test →</a>
-</div>
-<div data-view="stress-test" data-part="stress-test">
-  … part two …
-  <a class="go" href="#research" data-go="research">← Back to the research</a>
-</div>
-<script>
-function show(){
-  const want = location.hash === "#stress-test" ? "stress-test" : location.hash && location.hash !== "#research" ? null : "research";
-  if (!want) { // a link to a section: open the part that holds it
-    const el = document.getElementById(location.hash.slice(1)), part = el && el.closest("[data-view]");
-    if (part) pick(part.dataset.view); if (el) el.scrollIntoView(); return;
-  }
-  pick(want); scrollTo(0, 0);
-}
-function pick(view){
-  document.querySelectorAll("[data-view]").forEach(v => v.style.display = v.dataset.view === view ? "block" : "none");
-  document.querySelectorAll(".parts a").forEach(a => a.dataset.go === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-}
-addEventListener("hashchange", show); show();
-</script>
-```
-
-The contents list links to section ids in either part; the script opens
-the right part.
-
 ## Rules against defensive writing
 
 - Headings name the topic or ask the question ("How large is the market?"),
   never the verdict ("The market is large enough").
 - No finding is left out, softened or moved into a footnote because it cuts
   against a direction.
-- Nothing is deleted because the direction moved. It goes to `changes`.
+- Nothing vanishes because the direction moved: the history says what was
+  removed, who asked and why.
 - Every number says what it is: **measured** (someone counted), **estimated**
   (derived, with the method), or **assumed** (chosen to make a model run).
 - Words like "clearly", "only", "must" and "the answer" are a pitch
@@ -200,11 +237,12 @@ the right part.
 
 ## When it grows
 
-New material is added to part one. A comment or message that changes the
-framing adds an option to part two; it does not rewrite the headline or the
-findings. If the user wants the old framing replaced outright, they will
-say so: ask in a comment when unsure ("Replace the framing, or add this
-alongside?").
+New material goes into the findings. A comment or message that changes the
+direction gets an entry in the history and moves "Heading now"; a new
+example or hunch gets a card in the closing check. Neither rewrites the
+title. If someone wants earlier material removed, they will say so: ask in
+a comment when unsure ("Remove the earlier framing, or keep it beside the
+new one?").
 
 ## A briefing or a proposal, when someone asks for one
 
@@ -218,7 +256,7 @@ proposal…", with the case and the audience.
 - Mark it `<meta name="share-kind" content="briefing">` or `proposal`.
 - Here the case comes first and the page argues it, for the named audience.
 - Its first screen carries `data-part="source-report"`: a link to the report
-  and one line saying this page argues one of the options in it.
+  and one line saying this page argues a case from it.
 - It uses only what the report holds. It names the strongest objection from
   the report and answers it. A claim the report cannot back becomes a
   research need on the report, not a sentence on the proposal.
