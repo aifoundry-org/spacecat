@@ -28,6 +28,32 @@ var (
 // publisher is usually a model, which acts on the text.
 var lintKind = regexp.MustCompile(`(?i)<meta[^>]+name=["']?share-kind["']?[^>]+content=["']?(research|briefing|proposal)`)
 
+var (
+	lintH2      = regexp.MustCompile(`(?i)<h2[\s>]`)
+	lintDetails = regexp.MustCompile(`(?i)<details[\s>]`)
+	lintChart   = regexp.MustCompile(`(?i)<(table|svg|canvas)[\s>]|class=["'][^"']*\bbars\b`)
+)
+
+// lintResearch holds a research report to being readable at a glance: a
+// reader sees the shape of the page, its numbers and its evidence without
+// opening anything, and is led from the research to the stress test.
+func lintResearch(page string) []string {
+	var out []string
+	if n := len(lintH2.FindAllString(page, -1)); n > 5 && !strings.Contains(page, "<nav") {
+		out = append(out, fmt.Sprintf("%d sections and no list of contents. Put an \"On this page\" list of links (<nav class=\"toc\">) under the introduction.", n))
+	}
+	if n := len(lintDetails.FindAllString(page, -1)); n > 4 {
+		out = append(out, fmt.Sprintf("%d fold-outs (<details>). Evidence a reader needs to judge a finding stays visible; fold away only raw inputs, method detail and the source list.", n))
+	}
+	if !lintChart.MatchString(page) {
+		out = append(out, "A research page with no chart or table. Numbers that can be compared go in a chart or a table, each with what the number is and is not (`spacecat guide charts`).")
+	}
+	if !strings.Contains(page, `data-go="stress-test"`) {
+		out = append(out, "Nothing at the end of the research leads on to the stress test. Use the starter in `spacecat guide research`: a button with data-go=\"stress-test\" at the end of part one, and one back at the end of part two.")
+	}
+	return out
+}
+
 var lintForm = regexp.MustCompile(`(?i)<form\b[^>]*>`)
 
 func lint(files map[string][]byte, description string) []string {
@@ -92,7 +118,8 @@ func lint(files map[string][]byte, description string) []string {
 	if m := lintKind.FindStringSubmatch(page); m != nil {
 		need := []string{"source-report"}
 		if m[1] == "research" {
-			need = []string{"question", "disagreements", "unknowns", "stress-test"}
+			need = []string{"question", "disagreements", "unknowns", "method", "stress-test"}
+			out = append(out, lintResearch(page)...)
 		}
 		need = slices.DeleteFunc(need, func(part string) bool { return strings.Contains(page, `data-part="`+part+`"`) })
 		if len(need) > 0 {

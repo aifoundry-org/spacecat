@@ -325,6 +325,14 @@ func TestLint(t *testing.T) {
 		t.Errorf("research lint = %q", got)
 	}
 	research += `<section data-part="disagreements"></section><section data-part="stress-test"></section>`
+	// It also says how the research went, shows its evidence, and leads on to the stress test.
+	got = strings.Join(lint(map[string][]byte{"index.html": []byte(strings.Replace(research, "<svg></svg>", "", 1) + strings.Repeat("<h2>T</h2><details></details>", 6)), "img/a.png": {1}}, "d"), "\n")
+	for _, want := range []string{"no part named method", "6 sections and no list of contents", "6 fold-outs", "data-go=\"stress-test\"", "no chart or table"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("research lint lacks %q: %q", want, got)
+		}
+	}
+	research += `<section data-part="method"></section><nav class="toc"></nav><table></table><a data-go="stress-test"></a>` + strings.Repeat("<h2>T</h2>", 6)
 	if got := lint(map[string][]byte{"index.html": []byte(research), "img/a.png": {1}}, "d"); len(got) != 0 {
 		t.Errorf("complete research page: %q", got)
 	}
