@@ -30,6 +30,9 @@ var lintKind = regexp.MustCompile(`(?i)<meta[^>]+name=["']?share-kind["']?[^>]+c
 
 var (
 	lintH2      = regexp.MustCompile(`(?i)<h2[\s>]`)
+	lintCell    = regexp.MustCompile(`(?is)<td[^>]*>(.*?)</td>`)
+	lintQuote   = regexp.MustCompile(`(?is)<blockquote[^>]*>(.*?)</blockquote>`)
+	lintTag     = regexp.MustCompile(`<[^>]+>`)
 	lintDetails = regexp.MustCompile(`(?i)<details[\s>]`)
 	lintChart   = regexp.MustCompile(`(?i)<(table|svg|canvas)[\s>]|class=["'][^"']*\bbars\b`)
 )
@@ -47,6 +50,20 @@ func lintResearch(page string) []string {
 	}
 	if !lintChart.MatchString(page) {
 		out = append(out, "A research page with no chart or table. Numbers that can be compared go in a chart or a table, each with what the number is and is not (`spacecat guide charts`).")
+	}
+	long := 0
+	for _, cell := range lintCell.FindAllStringSubmatch(page, -1) {
+		if len(strings.Fields(lintTag.ReplaceAllString(cell[1], " "))) > 25 {
+			long++
+		}
+	}
+	if long >= 5 {
+		out = append(out, fmt.Sprintf("%d table cells hold more than 25 words. A table is for comparing at a glance: a few words per cell. Where a cell needs sentences, use cards or a short section instead.", long))
+	}
+	for _, quote := range lintQuote.FindAllStringSubmatch(page, -1) {
+		if n := len(strings.Fields(lintTag.ReplaceAllString(quote[1], " "))); n > 60 {
+			out = append(out, fmt.Sprintf("The page quotes %d words in one block. Do not paste the request: say in a few lines what the research set out to learn, its constraints, and the asker's leaning, labelled as theirs.", n))
+		}
 	}
 	if !strings.Contains(page, `data-go="stress-test"`) {
 		out = append(out, "Nothing at the end of the research leads on to the stress test. Use the starter in `spacecat guide research`: a button with data-go=\"stress-test\" at the end of part one, and one back at the end of part two.")

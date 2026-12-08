@@ -43,12 +43,15 @@ the conversation by its id.
 Run `spacecat guide research` now and follow it; it is the shape of your
 page and the rules for writing it. The points that matter most:
 
-- **The question** is the conversation's first request from the user. Find
-  it (read the start of the conversation by its id if your reference does
-  not reach that far) and quote it on the page. Everything the user said
-  later is **their direction**: a position you report as theirs and test,
-  not the page's voice. The later and more forceful a remark, the more it
-  will pull you; it is still one position.
+- **The question** comes from the conversation's first request from the
+  user. Find it (read the start of the conversation by its id if your
+  reference does not reach that far). Do not paste it on the page: tell in
+  a few lines the goal, the constraints and the asker's leaning. Everything
+  the user said later is **their direction**: a position you report as
+  theirs and test, not the page's voice. The later and more forceful a
+  remark, the more it will pull you; it is still one position.
+- **The title names the problem or field studied**, never a solution, a
+  product or an activity, and it does not change when the direction does.
 - What the user wrote after `/present` says who reads the page. It does not
   change the kind of page, and it is not a conclusion to argue for. If it
   asks for a pitch, make the report and say in a comment that a briefing or
@@ -91,7 +94,7 @@ doing (a few words, as often as it changes):
     spacecat working PAGE "Reading the benchmark results"
 
 Then publish a first version that is honest about being a start: a title
-that names the subject (not a verdict), the question quoted, the list of
+that names the problem or field studied (not a solution, not a verdict), the question told in a few lines, the list of
 contents, and the sections of the research guide, each a heading with one
 line on what it will show, marked as to come. Give each section a `data-part` name so comments can be
 pinned to it. Build in `PAGE_DIR`:
@@ -116,6 +119,11 @@ Prose explains what a visual cannot. Fold away only raw inputs, method
 detail and the full source list: at most four `<details>`. Use the guide's
 starter for the Research / Stress test switch, which stays in reach while
 scrolling and ends each part with a button to the other.
+
+**Make it easy to read** ("Easy to read" in the guide): an introduction a
+newcomer can follow, short sentences and paragraphs, a few words per table
+cell, a subheading over every visual, a narrow column. A chart for every
+model, range and split the research produced, not one for the whole page.
 
 **Say how the research went.** The "How this was researched" section is a
 table of the branches of enquiry: pursued, dead end, left out, still open,

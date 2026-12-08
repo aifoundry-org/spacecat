@@ -14,8 +14,18 @@ what does not fit, and its reader can only agree or distrust it.
 
 ## The question is the first request, not the last message
 
-- **The question** is what the research set out to learn: the first request,
-  in the user's words. Quote it at the top.
+- **The question** is what the research set out to learn, taken from the
+  first request. Do not paste the request. Tell it in a few lines: the goal
+  ("how large is this market, who buys, what hurts them"), the constraints
+  it set, and the asker's leaning ("the owner expected this to be a good
+  fit"), labelled as theirs. The request's own wording, if a reader needs
+  it, goes in the method fold-out.
+- **The title names the problem or the field that was studied**, in words
+  that stay true whichever option wins and even if all are rejected. Not a
+  product, not a solution, not something we would sell, not an activity
+  ("Replacing obsolete chips" is already an answer; "Unsupported chips in
+  long-lived equipment: market and buyers" is the subject). When the user
+  later reframes the work, the title still names the subject.
 - **The user's direction** is what they said later: a preference, a
   reframing, a hunch. It is one position. Report it as theirs ("The owner's
   current view: …"), test it like any other, never write it as the page's
@@ -32,7 +42,7 @@ reader can stop after the first and think for themselves.
 
 | Section | `data-part` | Holds |
 |---|---|---|
-| The question | `question` | the first request, quoted; scope; what was and was not looked at |
+| The question | `question` | the goal, constraints and the asker's leaning, in a few lines (not the request pasted); scope; what was and was not looked at |
 | What was found | `findings/NAME`, one per topic | facts, with the source next to each |
 | Where the evidence disagrees | `disagreements` | sources that contradict each other; for each main finding the strongest thing found against it |
 | Examples | `examples` | real cases, labelled as cases: what each shows and what it cannot show |
@@ -76,6 +86,30 @@ Planning is here to test the research, not to conclude it.
 - **No recommendation.** If the user has stated a view, it appears once, in
   a box labelled as theirs.
 
+## Easy to read
+
+Write for a colleague reading between two meetings.
+
+- **The introduction tells the story in order**, in three or four short
+  sentences a newcomer can follow: who asked what, what the work did, what
+  changed along the way, what this page holds. No inside names without a
+  word of explanation. Under it one small line of facts: date of the
+  research, rounds, how many agents or people, when the page was updated.
+- **Short everything.** Sentences of about a dozen words. Paragraphs of two
+  or three sentences. One idea per paragraph.
+- **Table cells hold a few words**, a dozen at most. A cell that needs
+  sentences means the content is not a table: use cards, or a short
+  section per item. Tables are for scanning down a column.
+- **A subheading over every visual and every group of paragraphs**, saying
+  what it shows ("Bottom-up model by sector"), so the page can be read by
+  its headings alone.
+- **A narrow column and room to breathe:** text and tables no wider than
+  52rem, body text 18px, clear space between sections (56px or so). Wide
+  pages of small text read as a wall.
+- **Plain words.** Say "buyers pay for upkeep, not for chips", not
+  "sustainment spend is evidenced while recreation incidence is modeled".
+  Spell out or explain every abbreviation the reader may not know.
+
 ## Show it, do not bury it
 
 A research page that is all paragraphs and fold-outs gets skimmed and
@@ -85,7 +119,9 @@ evidence before reading a sentence.
 - **Contents first.** Under the introduction, an "On this page" list
   linking every section (`<nav class="toc">`), in two columns when long.
 - **Numbers are drawn.** Three or more numbers that can be compared go in a
-  chart (`spacecat guide charts`) or a table, never in a sentence. Each
+  chart (`spacecat guide charts`), never in a sentence, and not in a table
+  when a chart would show it: every model, range, split and trend in the
+  research gets its own chart. A long report has several. Each
   chart has a title that says what it shows, and under it one grey line
   saying what the numbers are (measured, estimated, assumed) and what they
   must not be taken for.

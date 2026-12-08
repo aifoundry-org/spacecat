@@ -336,6 +336,15 @@ func TestLint(t *testing.T) {
 	if got := lint(map[string][]byte{"index.html": []byte(research), "img/a.png": {1}}, "d"); len(got) != 0 {
 		t.Errorf("complete research page: %q", got)
 	}
+	// A table is for comparing at a glance, and the question is told, not pasted.
+	long := "<td>" + strings.Repeat("word ", 30) + "</td>"
+	wordy := research + strings.Repeat(long, 5) + `<section data-part="question"><blockquote>` + strings.Repeat("word ", 120) + `</blockquote></section>`
+	got = strings.Join(lint(map[string][]byte{"index.html": []byte(wordy), "img/a.png": {1}}, "d"), "\n")
+	for _, want := range []string{"5 table cells hold more than 25 words", "quotes 120 words in one block"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("research lint lacks %q: %q", want, got)
+		}
+	}
 	// What is argued from a report says which report.
 	proposal := good + `<meta name="share-kind" content="proposal">`
 	if got := lint(map[string][]byte{"index.html": []byte(proposal), "img/a.png": {1}}, "d"); len(got) != 1 || !strings.Contains(got[0], "source-report") {
