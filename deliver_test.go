@@ -38,8 +38,10 @@ func newFakeShelley(t *testing.T) *fakeShelley {
 	}
 	t.Cleanup(func() { pipe.Close() })
 	script := `#!/bin/sh
+# Whether it is down is settled before the test hears of the call.
+down=; [ -e '` + dir + `/down' ] && down=1
 { for a in "$@"; do printf '%s\n' "$a" | tr '\n' ' '; echo; done; echo --; } > '` + fifo + `'
-if [ -e '` + dir + `/down' ]; then echo 'dial unix shelley.sock: connection refused' >&2; exit 1; fi
+if [ -n "$down" ]; then echo 'dial unix shelley.sock: connection refused' >&2; exit 1; fi
 if [ "$2" = read ]; then cat '` + dir + `/transcript'; fi
 `
 	path := filepath.Join(dir, "shelley")
