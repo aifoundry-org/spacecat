@@ -251,19 +251,19 @@ const canEdit = () => S.art.role === "owner" || S.art.role === "edit";
 const openCount = () => S.threads.filter((t) => !t.resolved).length;
 
 // The service's name and mark, as on the dashboard.
-const brand = () => h("a", { class: "brand", href: "/" }, h("img", { src: "/static/logo.svg", alt: "" }), "spacecat");
+const brand = () => h("a", { class: "brand", href: "/" }, h("img", { src: "/static/cat.png", alt: "" }), "spacecat");
 
 // The cat in flight, shown while a page is being made.
 const flight = () => h("div", { class: "flight", "aria-hidden": "true" },
   [[12, 18], [78, 12], [55, 78], [90, 60], [30, 70], [40, 24]].map(([x, y], i) => h("i", { class: "star", style: `left:${x}%;top:${y}%;animation-delay:${i * 0.23}s` })),
   h("span", { class: "trail" }, Array.from({ length: 10 }, () => h("i"))),
-  h("img", { src: "/static/cat.svg", alt: "" }));
+  h("img", { src: "/static/cat.png", alt: "" }));
 
 function renderBar() {
   const a = S.art;
   const n = openCount();
   put(barEl,
-    h("a", { class: "logo", href: "/", title: "All shared pages", "aria-label": "All shared pages" }, h("img", { src: "/static/cat.svg", alt: "" })),
+    h("a", { class: "logo", href: "/", title: "All shared pages", "aria-label": "All shared pages" }, h("img", { src: "/static/cat.png", alt: "" })),
     h("button", { class: "title", title: canEdit() ? "Rename" : a.title, onclick: canEdit() ? rename : null }, a.title),
     h("span", { class: "owner" }, handle(a.owner)),
     h("button", { class: "chip", title: "Who can open this. Opens sharing.", onclick: shareDialog },

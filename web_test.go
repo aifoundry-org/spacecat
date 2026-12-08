@@ -198,7 +198,7 @@ func TestViewerDashboard(t *testing.T) {
 	if strings.Contains(text, "Bob's secret") {
 		t.Fatal("the dashboard lists a page that is not shared")
 	}
-	if !strings.HasSuffix(icon, "/static/logo.svg") {
+	if !strings.HasSuffix(icon, "/static/logo.png") {
 		t.Fatalf("icon is %q", icon)
 	}
 	b.clickText(".item .t", "The plan")
@@ -375,7 +375,7 @@ func TestViewerWorkingPage(t *testing.T) {
 	b.open("/@ann/report")
 	b.sees("Shelley is working on it")
 	b.sees("Reading the notes")
-	b.until(`!!document.querySelector(".flight img[src='/static/cat.svg']")`)
+	b.until(`!!document.querySelector(".flight img[src='/static/cat.png']")`)
 	w.call("ann", "POST", "/api/a/ann/report/status", map[string]string{"text": "Drawing the chart"}, nil)
 	b.sees("Drawing the chart")
 	b.sees("✓ Reading the notes")

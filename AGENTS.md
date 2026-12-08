@@ -73,7 +73,7 @@ Rules for the tests themselves:
    and reach the service only through the viewer; keep it that way.
 8. The viewer (`web/`) is vanilla JS, no build step. Never use alert(),
    confirm() or prompt().
-9. `web/logo.svg` and `web/cat.svg` are drawn by `scripts/logo.py`; edit that.
+9. `web/logo.png` and `web/cat.png` are made from `art/cat.png` by `scripts/logo.py` (needs pillow); change the art or the script, not the outputs.
 10. Test with `scripts/cover` (or `go test ./...` while iterating). To look
     at it: `go run ./cmd/spacecat serve
     -dir /tmp/sc -socket /tmp/sc.sock -base-url http://localhost:8013 -dev

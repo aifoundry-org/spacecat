@@ -112,8 +112,8 @@ textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:v
 .working-card{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:5}
 .working-card .card{text-align:center;max-width:460px;padding:24px}
 .flight{position:relative;width:300px;max-width:100%;height:110px;margin:0 auto;border-radius:16px;background:var(--sky);overflow:hidden}
-.flight img{position:absolute;right:56px;top:27px;width:72px;image-rendering:pixelated;animation:bob .8s steps(2) infinite}
-.flight .trail{position:absolute;left:0;right:122px;top:35px;height:36px;display:flex}
+.flight img{position:absolute;right:50px;top:29px;width:88px;animation:bob .8s steps(2) infinite}
+.flight .trail{position:absolute;left:0;right:128px;top:42px;height:30px;display:flex}
 .flight .trail i{flex:1;background:linear-gradient(#ff3b3b 0 16.6%,#ff9f1a 0 33.3%,#ffe933 0 50%,#3ddc5a 0 66.6%,#2f9bff 0 83.3%,#7a55ff 0);animation:bob .8s steps(2) infinite}
 .flight .trail i:nth-child(odd){animation-delay:-.4s}
 .flight .star{position:absolute;width:4px;height:4px;background:#fff;animation:twinkle 1.4s steps(2) infinite}
@@ -128,7 +128,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:v
 .dash{max-width:880px;margin:0 auto;padding:36px 20px 80px}
 .dash h1{font-size:26px;margin:0}
 .brand{display:inline-flex;align-items:center;gap:10px;margin-bottom:22px;font:700 18px/1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.02em;color:var(--text);text-decoration:none}
-.brand img{width:36px;height:36px}
+.brand img{width:52px}
 .dash::before{content:"";position:fixed;top:0;left:0;right:0;height:4px;background:var(--rainbow)}
 .bar .logo{display:flex;flex:none;margin:0 2px 0 8px}.bar .logo img{width:36px}
 .dash .me{color:var(--muted);margin:6px 0 24px}

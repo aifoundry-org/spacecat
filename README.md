@@ -1,4 +1,4 @@
-<img src="web/logo.svg" width="96" alt="">
+<img src="web/logo.png" width="96" alt="">
 
 # spacecat
 
