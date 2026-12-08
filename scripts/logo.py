@@ -3,7 +3,7 @@
 favicon) from art/cat.png, the hand-made pixel cat. Needs pillow."""
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-FUR, SKY = (245, 230, 220), (13, 43, 94)
+FUR, TILE = (245, 230, 220), (255, 250, 243)
 art = Image.open("art/cat.png").convert("RGBA")
 art = art.crop(art.getchannel("A").point(lambda a: 255 * (a > 127)).getbbox())
 # A pale edge keeps the black outline readable on a dark bar.
@@ -25,6 +25,6 @@ def save(im, width, path):
 save(cat, 240, "web/cat.png")
 side = cat.width + 80
 tile = Image.new("RGBA", (side, side))
-ImageDraw.Draw(tile).rounded_rectangle((0, 0, side - 1, side - 1), side // 5, SKY)
+ImageDraw.Draw(tile).rounded_rectangle((0, 0, side - 1, side - 1), side // 5, TILE)
 tile.alpha_composite(cat, (40, (side - cat.height) // 2))
 save(tile, 192, "web/logo.png")
