@@ -171,7 +171,11 @@ filters and opens in place: read `spacecat guide explore` before building
 any section that holds a set, run `spacecat kit DIR` once, and write
 plain tables the kit turns into galleries, layer maps, matrices, range
 plots and breakdowns. Copy the rows from the studies in the working
-folder; do not retype a selection. Numbers a reader might quote are
+folder; do not retype a selection. Start by listing the sets the research
+produced, largest first, and give each its explorer in the section that
+discusses it; a report about a chain or a market opens with a `flow` or
+`layers` map of the whole of it. Long tables in attached Markdown
+studies are made explorable for you at publish. Numbers a reader might quote are
 printed from one facts table.
 
 **Check, then look, before every publish.** Run `spacecat check DIR

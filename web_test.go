@@ -628,3 +628,47 @@ func TestKit(t *testing.T) {
 	c.open("/c/@ann/kits/1/#kits--charlie")
 	c.until(`!!document.querySelector("#kits .kit-detail") && document.querySelector("#kits .kit-detail").innerText.includes("Assembled in both")`)
 }
+
+// A long table in a Markdown study is explored without anyone marking it;
+// a flow diagram is drawn from a table of what feeds what.
+func TestKitFlowAndStudies(t *testing.T) {
+	var study strings.Builder
+	study.WriteString("# Vendors\n\n| Vendor | Country | Notes |\n|---|---|---|\n")
+	for i := range 16 {
+		fmt.Fprintf(&study, "| Vendor %d | %s | Makes part number %d for small aircraft |\n", i, []string{"US", "Taiwan"}[i%2], i)
+	}
+	flow := `<h1>Chain</h1><div data-kit="flow" id="chain"><table><thead><tr><th>Stage<th>Feeds<th>Who</tr></thead><tbody>
+<tr><td>Chip<td>Module<td>Rockchip
+<tr><td>Sensor<td>Module, Aircraft<td>Sony
+<tr><td>Module<td>Aircraft<td>Radxa
+<tr><td>Aircraft<td><td>Skydio
+</tbody></table></div>`
+	files, err := packSite(map[string][]byte{"pages/01-chain.html": []byte(flow), "pages/02-vendors.md": []byte(study.String())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := string(files["index.html"])
+	if !strings.Contains(index, `<div data-kit="gallery" id="vendors-t1">`) || strings.Count(index, `<script src="kit.js">`) != 1 || len(files["kit.js"]) == 0 {
+		t.Fatal("the study's table was not made explorable")
+	}
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "chain", Files: files})
+	b := openTab(t, w, "ann")
+	b.open("/c/@ann/chain/1/")
+	b.until(`document.documentElement.dataset.kitReady === "1" && Kit.errors.length === 0`)
+	// Stages stand in columns by how far down the chain they are, joined by lines.
+	b.until(`[...document.querySelectorAll("#chain .kit-rank")].map((r) => r.querySelectorAll(".kit-node").length).join() === "2,1,1" && document.querySelectorAll("#chain svg path").length === 4`)
+	b.click("#chain--module")
+	b.until(`document.querySelector("#chain .kit-detail").innerText.includes("Radxa") && document.querySelector("#chain .kit-detail").innerText.includes("Fed by") && document.querySelectorAll("#chain .kit-node.kit-near").length === 3 && document.querySelectorAll("#chain path.kit-on").length === 3`)
+
+	// The study's table found its own filters.
+	b.open("/c/@ann/chain/1/#/vendors")
+	b.until(`document.documentElement.dataset.kitReady === "1"`)
+	b.click(`#vendors-t1 .kit-facet button[data-value="Taiwan"]`)
+	b.until(`document.querySelector("#vendors-t1 .kit-count").textContent === "8 of 16"`)
+
+	// A page of Markdown alone gets the same.
+	w.publish("ann", publishRequest{Slug: "study", Files: map[string][]byte{"index.md": []byte(study.String())}})
+	b.open("/c/@ann/study/1/")
+	b.until(`document.documentElement.dataset.kitReady === "1" && Kit.hosts[0].items.length === 16`)
+}

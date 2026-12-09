@@ -62,11 +62,13 @@
     // gallery: many like things. Cards or, with data-compact, chips; filter
     // chips per facet column; with data-group, one band per group.
     gallery(host, d) {
-      const facets = list(host, "facets").map((n) => d.col(n) || fail(host, `no column "${n}" to filter by`)).filter(Boolean);
+      const values = (r, c) => r.text[c.i].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+      // With no filters named, columns of a few repeating short values serve.
+      const repeats = (c) => { const n = new Set(d.rows.flatMap((r) => values(r, c))).size; return n > 1 && n <= 8 && n <= d.rows.length / 2 && d.rows.every((r) => r.text[c.i].length <= 28); };
+      const facets = host.hasAttribute("data-facets") ? list(host, "facets").map((n) => d.col(n) || fail(host, `no column "${n}" to filter by`)).filter(Boolean) : d.cols.filter((c) => c.i > 0 && repeats(c)).slice(0, 2);
       const group = host.dataset.group ? d.col(host.dataset.group) : null;
       if (host.dataset.group && !group) fail(host, `no column "${host.dataset.group}" to group by`);
       const compact = host.hasAttribute("data-compact");
-      const values = (r, c) => r.text[c.i].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
       const on = facets.map(() => new Set());
       const search = el("input", { type: "search", placeholder: `Search ${d.rows.length}`, "aria-label": "Search" });
       const count = el("span", { class: "kit-count", "aria-live": "polite" });
@@ -192,7 +194,7 @@
       }
       const view = el("button", { class: "kit-view", "aria-pressed": "false" }, "Show as table");
       view.onclick = () => { d.wrap.hidden = !d.wrap.hidden; view.setAttribute("aria-pressed", String(!d.wrap.hidden)); };
-      host.prepend(box, out, el("div", { class: "kit-bar" }, el("span", { class: "kit-count" }, log ? "Log scale. " : "Scale starts at zero. ", "Each dot is one source: select it."), view));
+      host.prepend(box, out, el("div", { class: "kit-bar" }, el("span", { class: "kit-count" }, log ? "Log scale. " : "Scale starts at zero. ", lines.size < d.rows.length ? "Each dot is one source: select it." : "Select a dot for what is behind it."), view));
       sortable(d);
       return { items: d.rows.map((r) => r.id), open: (id) => show(d.rows.find((r) => r.id === id) || null) };
     },
@@ -260,6 +262,73 @@
       }
       return { items: [], open() {} };
     },
+  };
+  // flow: what feeds what. Each row names the rows it feeds; rows stand in
+  // columns by how far down the chain they are, joined by lines.
+  forms.flow = (host, d) => {
+    const fc = d.col(host.dataset.feeds || "Feeds");
+    if (!fc) return fail(host, 'needs a column "Feeds" naming the rows each row feeds');
+    const by = new Map(d.rows.map((r) => [r.text[0].toLowerCase(), r]));
+    for (const r of d.rows) {
+      r.to = r.text[fc.i].split(/[,;]/).map((s) => s.trim()).filter(Boolean).map((n) => by.get(n.toLowerCase()) || fail(host, `"${r.text[0]}" feeds "${n}", which is not a row`)).filter(Boolean);
+      r.from = []; r.rank = 0;
+    }
+    for (const r of d.rows) for (const t of r.to) t.from.push(r);
+    for (let pass = 0, moved = true; moved; pass++) {
+      if (pass > d.rows.length) return fail(host, "the rows feed each other in a circle");
+      moved = false;
+      for (const r of d.rows) for (const t of r.to) if (t.rank < r.rank + 1) { t.rank = r.rank + 1; moved = true; }
+    }
+    const box = el("div", { class: "kit-flow" }), out = el("div", {});
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("aria-hidden", "true"); box.append(svg);
+    const ranks = [...new Set(d.rows.map((r) => r.rank))].sort((a, b) => a - b);
+    for (const k of ranks) {
+      const col = el("div", { class: "kit-rank" });
+      for (const r of d.rows.filter((x) => x.rank === k)) {
+        r.node = el("button", { class: "kit-node", id: r.id, "data-part": host.id + "/" + r.slug, "aria-expanded": "false" }, r.text[0]);
+        r.node.onclick = () => show(open === r ? null : r);
+        col.append(r.node);
+      }
+      box.append(col);
+    }
+    const edges = d.rows.flatMap((r) => r.to.map((t) => ({ a: r, b: t, path: document.createElementNS("http://www.w3.org/2000/svg", "path") })));
+    for (const e of edges) svg.append(e.path);
+    let open = null;
+    function lines() {
+      const o = box.getBoundingClientRect(), down = getComputedStyle(box).flexDirection === "column";
+      svg.setAttribute("width", o.width); svg.setAttribute("height", o.height);
+      for (const e of edges) {
+        const a = e.a.node.getBoundingClientRect(), b = e.b.node.getBoundingClientRect();
+        const [x1, y1, x2, y2] = down ? [a.left + a.width / 2 - o.left, a.bottom - o.top, b.left + b.width / 2 - o.left, b.top - o.top] : [a.right - o.left, a.top + a.height / 2 - o.top, b.left - o.left, b.top + b.height / 2 - o.top];
+        const m = down ? (y1 + y2) / 2 : (x1 + x2) / 2;
+        e.path.setAttribute("d", down ? `M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}` : `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`);
+      }
+    }
+    const names = (rs) => rs.map((r) => r.text[0]).join(", ");
+    function show(r) {
+      open = r;
+      for (const x of d.rows) {
+        x.node.setAttribute("aria-expanded", String(x === r));
+        x.node.classList.toggle("kit-near", !!r && (r.to.includes(x) || r.from.includes(x)));
+        x.node.classList.toggle("kit-far", !!r && x !== r && !r.to.includes(x) && !r.from.includes(x));
+      }
+      for (const e of edges) e.path.setAttribute("class", r && (e.a === r || e.b === r) ? "kit-on" : "");
+      out.replaceChildren();
+      if (r) {
+        const links = el("dl", {}, ...(r.from.length ? [el("dt", {}, "Fed by"), el("dd", {}, names(r.from))] : []), ...(r.to.length ? [el("dt", {}, "Feeds"), el("dd", {}, names(r.to))] : []));
+        const p = panel(r.text[0], links, record(d, r, 0)); p.addEventListener("kit:close", () => show(null)); out.append(p);
+        p.querySelectorAll("dl")[1].querySelectorAll("dt").forEach((dt) => { if (dt.textContent === fc.name) { dt.nextElementSibling.remove(); dt.remove(); } });
+      }
+      address(r && r.id); lines();
+    }
+    const view = el("button", { class: "kit-view", "aria-pressed": "false" }, "Show as table");
+    view.onclick = () => { d.wrap.hidden = !d.wrap.hidden; view.setAttribute("aria-pressed", String(!d.wrap.hidden)); };
+    host.prepend(box, out, el("div", { class: "kit-bar" }, el("span", { class: "kit-count" }, `${d.rows.length} in ${ranks.length} steps, ${edges.length} links. Select one to see what it feeds.`), view));
+    sortable(d);
+    new ResizeObserver(lines).observe(box);
+    document.addEventListener("share:shown", lines);
+    return { items: d.rows.map((r) => r.id), open: (id) => show(d.rows.find((r) => r.id === id) || null) };
   };
   forms.layers = (host, d) => {
     if (!host.dataset.group) host.dataset.group = d.cols[1] ? d.cols[1].name : "";
@@ -340,10 +409,18 @@
 .kit-row{display:grid;grid-template-columns:14px minmax(0,1fr) max-content 3.2rem max-content;gap:.6rem;align-items:center;text-align:left;border:1px solid transparent;border-bottom-color:var(--kit-line);background:transparent;padding:.4rem .3rem;min-height:40px;font-variant-numeric:tabular-nums}
 .kit-row b{font-weight:600}.kit-row em{font-style:normal;opacity:.65;font-size:.8rem}
 .kit-key{width:12px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--kit-accent) calc(100% - var(--kit-i)*17%),#9aa)}
+.kit-flow{position:relative;display:flex;gap:2.5rem;align-items:stretch;overflow-x:auto;padding:.25rem}
+.kit-flow svg{position:absolute;left:0;top:0;pointer-events:none}
+.kit-flow path{fill:none;stroke:currentColor;stroke-opacity:.28;stroke-width:1.5}
+.kit-flow path.kit-on{stroke:var(--kit-accent);stroke-opacity:1;stroke-width:2.5;outline:0}
+.kit-rank{display:flex;flex-direction:column;justify-content:center;gap:.6rem;flex:1 1 0;min-width:7rem}
+.kit-node{position:relative;z-index:1;border:1px solid var(--kit-line);border-radius:8px;background:var(--bg,Canvas);padding:.5rem .7rem;min-height:44px;text-align:left;font-weight:600;font-size:.9rem;overflow-wrap:anywhere}
+.kit-node[aria-expanded=true]{outline:2px solid var(--kit-accent);outline-offset:1px}
+.kit-node.kit-near{border-color:var(--kit-accent)}.kit-node.kit-far{opacity:.4}
 .kit-fact{border-bottom:1px dotted currentColor;cursor:pointer}
 .kit-missing{color:#b91c1c;font-weight:700}
 .kit-pop{display:inline-block;font-size:.8rem;border:1px solid var(--kit-line);border-radius:6px;padding:.1rem .45rem;margin:0 .3rem;background:var(--kit-soft)}
-@media (max-width:600px){.kit-line{grid-template-columns:minmax(0,1fr) max-content}.kit-line .kit-track{grid-column:1/-1;grid-row:2}.kit-count{margin-left:0}.kit-row{grid-template-columns:14px minmax(0,1fr) max-content 3rem}.kit-row em{grid-column:2/-1}}
+@media (max-width:600px){.kit-flow{flex-direction:column;gap:1.6rem}.kit-rank{flex-direction:row;flex-wrap:wrap;min-width:0}.kit-rank .kit-node{flex:1 1 7rem}.kit-line{grid-template-columns:minmax(0,1fr) max-content}.kit-line .kit-track{grid-column:1/-1;grid-row:2}.kit-count{margin-left:0}.kit-row{grid-template-columns:14px minmax(0,1fr) max-content 3rem}.kit-row em{grid-column:2/-1}}
 `;
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", start); else start();
 })();

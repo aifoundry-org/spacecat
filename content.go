@@ -95,7 +95,11 @@ func (s *Server) handleContent(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, markdownPage, html.EscapeString(a.Title), body.String(), anchorTag)
+		page := explorable(body.String(), "table")
+		if strings.Contains(page, "data-kit=") {
+			page += `<script src="/static/kit.js"></script>`
+		}
+		fmt.Fprintf(w, markdownPage, html.EscapeString(a.Title), page, anchorTag)
 	case ".html", ".htm":
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		// The page script gives the page window.share and must run before

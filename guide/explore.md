@@ -54,6 +54,7 @@ part name (`kits/skynode-x`) so a comment can be pinned to it.
 |---|---|---|
 | Many like things, each with attributes (products, vendors, cases) | **gallery**: cards, filter chips, search; a card opens its full record | `data-kit="gallery" data-facets="Col,Col"`; optional `data-group="Col"`. Columns marked `<th data-detail>` show only when opened. A cell may list several values: `US, Ukraine`. |
 | Things in layers or stages (a supply chain, a stack, a pipeline) | **layers**: one band per layer, names as chips; a chip opens the record | `data-kit="layers" data-group="Layer"`. Rows in the order the bands should stack. |
+| What feeds or depends on what (a supply chain, a pipeline, who sells to whom) | **flow**: boxes in columns by how far down the chain they are, joined by lines; a box lights up what it feeds and what feeds it | `data-kit="flow"` with a `Feeds` column naming the rows each row feeds, comma separated. Up to about 25 rows. |
 | Two things crossed (products × requirements, players × layers) | **matrix**: a heat grid; a cell opens what is behind it | `data-kit="matrix"`, first column `<th>`. `data-scale="yes,partly,no"` tones words; numbers tone themselves. Put the explanation in the cell: `yes<span data-more> because…</span>`. |
 | Numbers that disagree or carry a range (market sizes, prices from several sources) | **ranges**: one line per thing, a dot per source, a bar from lowest to highest | `data-kit="ranges" data-unit="$bn"`; one row per estimate, same first cell for the same thing; `data-log` when they span 100×. |
 | Parts of a whole, with parts inside (a bill of materials, a budget, a market split) | **breakdown**: a split bar; a part opens, and opens again into its own parts | `data-kit="breakdown" data-unit="USD"` with a `Parent` column naming the row a part belongs to (empty at the top). |
@@ -61,8 +62,21 @@ part name (`kits/skynode-x`) so a comment can be pinned to it.
 
 Not in the kit, and drawn by hand (`spacecat guide diagrams`,
 `spacecat guide charts`): change over time (a timeline or a line chart),
-what depends on what (a flow diagram), two measures against each other (a
-scatter). Six items or fewer need no explorer: a plain table or cards.
+two measures against each other (a scatter).
+
+**A report about a chain or a market opens with its map.** If the subject
+has stages or layers (chip, module, kit, aircraft), the first figure is a
+`flow` or `layers` explorer of the whole of it, before any finding: the
+reader needs the map to place everything else. Use the form the data is,
+not the one you used last: stages are not a gallery, scores are not
+ranges.
+
+**Every set in the report is an explorer, the largest first.** Before
+writing, list the sets the research produced (count the rows of the big
+tables in the studies) and give each one over eight rows its explorer in
+the section that discusses it, with all its rows. Long tables in attached
+Markdown studies become galleries by themselves at publish; that does not
+excuse the report from showing the important ones where the argument is. Six items or fewer need no explorer: a plain table or cards.
 
 ## One figure, one question
 

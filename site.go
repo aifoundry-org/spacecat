@@ -50,6 +50,7 @@ func packSite(files map[string][]byte) (map[string][]byte, error) {
 			}
 			body = out.Bytes()
 		}
+		isStudy := ext == ".md"
 		parts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(p, "pages/"), ext), "/")
 		page := sitePage{body: string(body), title: siteName(parts[len(parts)-1])}
 		if len(parts) > 1 {
@@ -59,6 +60,9 @@ func packSite(files map[string][]byte) (map[string][]byte, error) {
 			parts[i] = siteOrder.ReplaceAllString(parts[i], "")
 		}
 		page.route = strings.Join(parts, "/")
+		if isStudy {
+			page.body = explorable(page.body, parts[len(parts)-1])
+		}
 		if m := siteH1.FindStringSubmatch(page.body); m != nil {
 			page.title = strings.TrimSpace(html.UnescapeString(lintTag.ReplaceAllString(m[1], "")))
 		}
@@ -95,8 +99,32 @@ func packSite(files map[string][]byte) (map[string][]byte, error) {
 		title = string(m[1])
 	}
 	out := maps.Clone(files)
-	out["index.html"] = fmt.Appendf(nil, siteShell, files["head.html"], title, nav.String(), main.String())
+	head := string(files["head.html"])
+	if strings.Contains(main.String(), "data-kit=") {
+		if _, ok := out["kit.js"]; !ok {
+			out["kit.js"], _ = webFS.ReadFile("web/kit.js")
+		}
+		if !strings.Contains(head, "kit.js") {
+			head += `<script src="kit.js"></script>`
+		}
+	}
+	out["index.html"] = fmt.Appendf(nil, siteShell, head, title, nav.String(), main.String())
 	return out, nil
+}
+
+var studyTable = regexp.MustCompile(`(?s)<table>.*?</table>`)
+
+// explorable gives the long tables of a rendered Markdown file to the
+// explorer kit: nobody reads forty rows, and nobody should have to cut them.
+func explorable(body, name string) string {
+	n := 0
+	return studyTable.ReplaceAllStringFunc(body, func(t string) string {
+		if strings.Count(t, "<tr") <= 16 {
+			return t
+		}
+		n++
+		return fmt.Sprintf(`<div data-kit="gallery" id="%s-t%d">%s</div>`, name, n, t)
+	})
 }
 
 // The pages stay showing until the comment script has named their blocks
