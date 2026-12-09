@@ -34,6 +34,11 @@ var (
 	lintQuote   = regexp.MustCompile(`(?is)<blockquote[^>]*>(.*?)</blockquote>`)
 	lintTag     = regexp.MustCompile(`<[^>]+>`)
 	lintDetails = regexp.MustCompile(`(?i)<details[\s>]`)
+	lintH2Text  = regexp.MustCompile(`(?is)<h2[^>]*>(.*?)</h2>`)
+	lintFigure  = regexp.MustCompile(`(?i)<figure[\s>]`)
+	lintCaption = regexp.MustCompile(`(?i)<figcaption[\s>]`)
+	lintDiagram = regexp.MustCompile(`(?i)<svg[\s>]|class=["'][^"']*\b(diagram|timeline|matrix)\b`)
+	lintEv      = regexp.MustCompile(`(?i)class=["'][^"']*\bev\b`)
 	lintChart   = regexp.MustCompile(`(?i)<(table|svg|canvas)[\s>]|class=["'][^"']*\bbars\b`)
 )
 
@@ -64,6 +69,24 @@ func lintResearch(page string) []string {
 		if n := len(strings.Fields(lintTag.ReplaceAllString(quote[1], " "))); n > 60 {
 			out = append(out, fmt.Sprintf("The page quotes %d words in one block. Do not paste the request: say in a few lines what the research set out to learn, its constraints, and the asker's leaning, labelled as theirs.", n))
 		}
+	}
+	if !lintEv.MatchString(page) {
+		out = append(out, "No finding says what it rests on. Label each key finding and each number: measured, read from the source, inferred, or assumed (<span class=\"ev ev-measured\">; `spacecat guide research`).")
+	}
+	if n := len(lintFigure.FindAllString(page, -1)) - len(lintCaption.FindAllString(page, -1)); n > 0 {
+		out = append(out, fmt.Sprintf("%d figure with no caption. Every picture has one sentence saying what it shows (<figcaption>): `spacecat guide diagrams`.", n))
+	}
+	heads, asks := lintH2Text.FindAllStringSubmatch(page, -1), 0
+	for _, h := range heads {
+		if strings.HasSuffix(strings.TrimSpace(lintTag.ReplaceAllString(h[1], "")), "?") {
+			asks++
+		}
+	}
+	if asks > 3 && asks*2 > len(heads) {
+		out = append(out, fmt.Sprintf("%d of %d section headings are questions. A heading states what was found (\"The pipeline lost 4 of 11 stages\"), so the page can be read by its headings; it never says what to do.", asks, len(heads)))
+	}
+	if n := len(strings.Fields(lintTags.ReplaceAllString(lintBlocks.ReplaceAllString(page, " "), " "))); n > 1500 && !lintDiagram.MatchString(page) {
+		out = append(out, fmt.Sprintf("%d words and no diagram. A finding with a shape is drawn: change over time as a timeline, things that connect as a block diagram, evidence against explanations as a matrix (`spacecat guide diagrams`).", n))
 	}
 	return out
 }
@@ -132,7 +155,7 @@ func lint(files map[string][]byte, description string) []string {
 	if m := lintKind.FindStringSubmatch(page); m != nil {
 		need := []string{"source-report"}
 		if m[1] == "research" {
-			need = []string{"question", "disagreements", "unknowns", "method", "history"}
+			need = []string{"key-findings", "question", "disagreements", "unknowns", "method", "history"}
 			out = append(out, lintResearch(page)...)
 		}
 		need = slices.DeleteFunc(need, func(part string) bool { return strings.Contains(page, `data-part="`+part+`"`) })

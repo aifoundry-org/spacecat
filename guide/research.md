@@ -40,12 +40,17 @@ what does not fit, and its reader can only agree or distrust it.
 
 ## The sections
 
-One page, read top to bottom.
+One page, read top to bottom. When the research is too large for that
+(several subjects, more than about 3,000 words, source reports worth
+reading in full), make it a **site** instead: the same sections, as routes
+of one file with a sidebar. Run `spacecat guide site`.
 
 | Section | `data-part` | Holds |
 |---|---|---|
+| Key findings | `key-findings` | first, above everything: see below |
+| Background | `background` | optional, and skippable: what a newcomer must know to follow (the terms, the players, how the thing works), under a heading that says so ("New to this? Start here"). An expert passes it by |
 | The question | `question` | the goal, constraints and the asker's leaning, in a few lines (not the request pasted); scope; what was and was not looked at |
-| What was found | `findings/NAME`, one per topic | facts, with the source next to each |
+| What was found | `findings/NAME`, one per topic | facts, with the source next to each; the heading states the finding |
 | Where the evidence disagrees | `disagreements` | sources that contradict each other; for each main finding the strongest thing found against it |
 | Cases | `examples` | real cases the research found, labelled as cases: what each shows and what it cannot show |
 | What is not known | `unknowns` | what was not looked for, not found, or only assumed |
@@ -53,6 +58,50 @@ One page, read top to bottom.
 | How this was researched | `method` | see below |
 | Who did what, and where it is heading | `history` | see below |
 | Examples and hypotheses, checked | `checked` | last, and only when people gave any: see below |
+
+### Key findings (`data-part="key-findings"`)
+
+A reader who gives the page one minute must leave with what was found and
+how sure it is. So the page opens with it, before the question, the method
+or any background.
+
+1. **Three to seven key findings**, each one sentence stating a fact the
+   research established, with its number in it, followed by its evidence
+   label and a link to the section that shows it. Order them by how much
+   they matter to the question, not by the order they were found.
+2. **The summary-of-findings table** right under them, one row per finding:
+
+| Column | Holds |
+|---|---|
+| Finding | a few words |
+| Number | the figure, with unit and condition |
+| Rests on | what was actually done: "line count of both trees", "three vendor datasheets", "one interview" |
+| How sure | one evidence label (below) |
+| What would change it | the observation that would overturn or move it: "a synthesis run", "a second customer" |
+
+**Evidence labels.** Every key finding, and every number wherever it
+appears on the page, carries one of four, as a small badge:
+
+| Label | Class | Means |
+|---|---|---|
+| measured | `ev ev-measured` | someone counted or ran it, and the page says how |
+| from the source | `ev ev-source` | read in a document, datasheet or code, cited beside it |
+| inferred | `ev ev-inferred` | reasoned from other facts; the reasoning is shown |
+| assumed | `ev ev-assumed` | chosen to make an estimate work; nobody checked |
+
+```html
+<style>
+.ev{font-size:.7rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;padding:1px 6px;border:1px solid currentColor;white-space:nowrap}
+.ev-measured{color:#166534}.ev-source{color:#1d4ed8}.ev-inferred{color:#a16207}.ev-assumed{color:#b91c1c}
+</style>
+<li>The v2 pipeline has 7 stages where v1 had 11. <span class="ev ev-source">from the source</span> <a href="#pipeline">How</a></li>
+```
+
+A key finding is a **fact**, never advice. "Only 3.6% of v1 lines survive
+in v2" is a finding. "v2 should be the base for v1.5" is a verdict: it
+belongs to the team, or to a briefing someone asks for. Likelihood and
+confidence are different things: say "probably" for how likely, and use the
+label for how well it is supported; do not let one stand in for the other.
 
 ### How this was researched (`data-part="method"`)
 
@@ -153,6 +202,14 @@ the end, once, the page checks each against what was found.
   history); the example or hypothesis in one line, in their words;
   a verdict; **where it holds**, with links to the findings that show it;
   **where it does not**, with links; and what the research did not cover.
+- **When several explanations compete, draw the matrix.** If people gave
+  rival accounts of the same thing ("v2 is a rewrite" against "v2 is v1
+  re-integrated"), put them in one table before the cards: explanations as
+  columns, the main pieces of evidence as rows, each cell **fits**,
+  **does not fit** or **says nothing**. The explanation worth most is the
+  one with the least evidence against it, not the most for it; evidence
+  that fits every column decides nothing, and the table shows that. Give
+  it `class="matrix"`.
 - **The verdict is a scale, not yes or no:** *holds*, *mostly holds*,
   *partly*, *mostly does not hold*, *does not hold*, or *not covered by
   this research*. Draw it (five segments, the reached ones filled) and say
@@ -182,9 +239,12 @@ Write for a colleague reading between two meetings.
 - **Table cells hold a few words**, a dozen at most. A cell that needs
   sentences means the content is not a table: use cards, or a short
   section per item. Tables are for scanning down a column.
-- **A subheading over every visual and every group of paragraphs**, saying
-  what it shows ("Bottom-up model by sector"), so the page can be read by
-  its headings alone.
+- **Headings state what was found.** Over every section, visual and group
+  of paragraphs a heading that says it in a full short sentence ("The v2
+  front end drops four pipeline stages", not "Pipeline" and not "How did
+  the pipeline change?"), so the page can be read by its headings alone.
+  Where nothing was established, the heading says that ("Nobody measured
+  power").
 - **A narrow column and room to breathe:** text and tables no wider than
   52rem, body text 18px, clear space between sections (56px or so). Wide
   pages of small text read as a wall.
@@ -207,6 +267,16 @@ evidence before reading a sentence.
   chart has a title that says what it shows, and under it one grey line
   saying what the numbers are (measured, estimated, assumed) and what they
   must not be taken for.
+- **Shapes are drawn too.** A finding about change over time, about parts
+  that connect, about a flow or about what moved where is a diagram, not a
+  paragraph: `spacecat guide diagrams`. Above every picture one sentence
+  saying what it shows; on it, the labels and the numbers.
+- **Estimates can be tried.** Where a number comes from a model with
+  assumed inputs (a die size from gate count and density, a market from
+  units and price), show the inputs as controls the reader can move and
+  recompute the result beside the page's own figure
+  (`spacecat guide interactive`). Each input carries its evidence label.
+  The reader then sees which assumption the answer hangs on.
 - **Tiles carry their caveat.** A big number on a tile has a small line
   beneath: "Unvalidated planning range, not a market size".
 - **Comparisons are tables.** Options, cases, buyers, partners, before and
@@ -221,14 +291,16 @@ evidence before reading a sentence.
 
 ## Rules against defensive writing
 
-- Headings name the topic or ask the question ("How large is the market?"),
-  never the verdict ("The market is large enough").
+- A heading states a finding, never a verdict. A finding is what the
+  evidence shows ("Buyers pay for upkeep, not for chips"); a verdict is
+  what to do or how to feel about it ("The market is large enough", "v2 is
+  the better base"). The title is the exception: it names the subject.
 - No finding is left out, softened or moved into a footnote because it cuts
   against a direction.
 - Nothing vanishes because the direction moved: the history says what was
   removed, who asked and why.
-- Every number says what it is: **measured** (someone counted), **estimated**
-  (derived, with the method), or **assumed** (chosen to make a model run).
+- Every number carries its evidence label: measured, from the source,
+  inferred or assumed.
 - Words like "clearly", "only", "must" and "the answer" are a pitch
   speaking. Take them out.
 - Before each version, read the page as a colleague who disagrees with the

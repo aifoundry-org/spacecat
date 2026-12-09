@@ -327,12 +327,20 @@ func TestLint(t *testing.T) {
 	research += `<section data-part="disagreements"></section><section data-part="history"></section>`
 	// It also says how the research went and shows its evidence.
 	got = strings.Join(lint(map[string][]byte{"index.html": []byte(strings.Replace(research, "<svg></svg>", "", 1) + strings.Repeat("<h2>T</h2><details></details>", 6)), "img/a.png": {1}}, "d"), "\n")
-	for _, want := range []string{"no part named method", "6 sections and no list of contents", "6 fold-outs", "no chart or table"} {
+	for _, want := range []string{"key-findings, method (data-part)", "6 sections and no list of contents", "6 fold-outs", "no chart or table"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("research lint lacks %q: %q", want, got)
 		}
 	}
 	research += `<section data-part="method"></section><nav class="toc"></nav><table></table>` + strings.Repeat("<h2>T</h2>", 6)
+	// The findings come first, say what each rests on, and are drawn.
+	got = strings.Join(lint(map[string][]byte{"index.html": []byte(strings.Replace(research, "<svg></svg>", "<figure><img src=\"img/a.png\"></figure>", 1) + strings.Repeat("<h2>Why is it so?</h2>", 7) + strings.Repeat("word ", 1600)), "img/a.png": {1}}, "d"), "\n")
+	for _, want := range []string{"no part named key-findings", "says what it rests on", "1 figure with no caption", "7 of 13 section headings are questions", "no diagram"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("research lint lacks %q: %q", want, got)
+		}
+	}
+	research += `<section data-part="key-findings"><span class="ev ev-measured">measured</span></section>`
 	if got := lint(map[string][]byte{"index.html": []byte(research), "img/a.png": {1}}, "d"); len(got) != 0 {
 		t.Errorf("complete research page: %q", got)
 	}
