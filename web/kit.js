@@ -87,8 +87,11 @@
       bar.append(count, view);
       let open = null;
       const cards = new Map();
+      // A card carries the columns that are short; the rest wait for a click.
+      const typical = (c) => d.rows.map((r) => r.text[c.i].length).sort((a, b) => a - b)[d.rows.length >> 1];
+      const brief = d.cols.filter((c) => c.i > 0 && !c.detail && c !== group && !facets.includes(c) && typical(c) <= 40);
       for (const r of d.rows) {
-        const shown = d.cols.filter((c) => c.i > 0 && !c.detail && c !== group && !facets.includes(c)).slice(0, compact ? 0 : 2);
+        const shown = brief.slice(0, compact ? 0 : 3);
         const card = el("button", { class: "kit-card", id: r.id, "data-part": host.id + "/" + r.slug, "aria-expanded": "false" }, el("b", {}, r.text[0]),
           ...shown.filter((c) => r.text[c.i]).map((c) => el("span", {}, el("em", {}, c.name + " "), r.text[c.i])),
           compact ? null : el("span", { class: "kit-tags" }, ...facets.flatMap((c) => values(r, c).map((v) => el("i", {}, v)))));
@@ -305,7 +308,7 @@
 .kit-band{grid-column:1/-1;margin:.9rem 0 .1rem;font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;opacity:.75;border-top:1px solid var(--kit-line);padding-top:.6rem}
 .kit-card{display:flex;flex-direction:column;gap:.2rem;text-align:left;border:1px solid var(--kit-line);border-radius:10px;padding:.65rem .75rem;background:var(--kit-soft);min-height:44px;overflow-wrap:anywhere}
 .kit-compact .kit-card{padding:.35rem .7rem;border-radius:8px}
-.kit-card span{font-size:.82rem;opacity:.85}.kit-card em{font-style:normal;opacity:.6}
+.kit-card span{font-size:.82rem;opacity:.85}.kit-card>span:not(.kit-tags){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.kit-card em{font-style:normal;opacity:.6}
 .kit-tags{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.15rem}
 .kit-tags i{font-style:normal;font-size:.75rem;border:1px solid var(--kit-line);border-radius:999px;padding:0 .45rem}
 .kit-card[aria-expanded=true],.kit-on{outline:2px solid var(--kit-accent);outline-offset:1px}

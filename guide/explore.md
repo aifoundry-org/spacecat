@@ -38,6 +38,11 @@ Then wrap a table and say what it is:
         <span class="ev ev-source">from the source</span>.</figcaption>
     </figure>
 
+A card shows the name and up to three short columns (a price, a country,
+a yes or no); long columns wait for the click. So give every set a few
+short columns to sort and filter by, beside the sentences: split "US (San
+Diego), ships PX4" into Country `US` and Autopilot `PX4`.
+
 The table is the data and the fallback: with scripts off it still shows,
 and "Show as table" brings it back, sortable. The first column names the
 item. Every item gets an address (`#kits--skynode-x`) that opens it, and a
