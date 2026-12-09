@@ -342,6 +342,17 @@ func TestViewerDraftAndVersions(t *testing.T) {
 		t.Fatal("the version a person published is marked as an agent's")
 	}
 
+	// The list of versions goes away on a click in the page, and on a
+	// second click of its own button.
+	b.click(`button[title="Version history"]`)
+	b.sees("Version history")
+	b.inFrame(40, 40)
+	b.until(`!document.querySelector(".pop")`)
+	b.click(`button[title="Version history"]`)
+	b.sees("Version history")
+	b.click(`button[title="Version history"]`)
+	b.until(`!document.querySelector(".pop")`)
+
 	// An old version says so and can be restored.
 	b.clickText("button", "v2")
 	b.clickText(".version b", "v1")

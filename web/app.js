@@ -77,6 +77,8 @@ let pop = null;
 function closePop() { pop?.remove(); pop = null; }
 function openPop(el, anchor, place) {
   closePop();
+  if (anchor === popShut) { popShut = null; return; }
+  popBy = anchor;
   pop = el;
   document.body.append(el);
   const r = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
@@ -88,7 +90,15 @@ function openPop(el, anchor, place) {
   el.style.top = top + "px";
   el.querySelector("[autofocus]")?.focus();
 }
-document.addEventListener("mousedown", (e) => { if (pop && !pop.contains(e.target)) closePop(); });
+// A press outside closes it. When the press is on the button that opened
+// it, the click that follows must not open it again.
+let popBy = null, popShut = null;
+document.addEventListener("mousedown", (e) => {
+  popShut = null;
+  if (!pop || pop.contains(e.target)) return;
+  if (popBy?.contains?.(e.target)) popShut = popBy;
+  closePop();
+});
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (pop) closePop(); else if (S.pin) setPin(false);
@@ -234,6 +244,7 @@ window.addEventListener("message", (e) => {
   const m = e.data;
   if (m.type === "ready") { S.frameReady = true; frame.dataset.ready = ""; pushState(); }
   if (m.type === "selection") frame.toggleAttribute("data-selection", m.on); // the reader has words selected, and is offered to quote them
+  if (m.type === "down") closePop();
   if (m.type === "toggle-pin") setPin(!S.pin);
   if (m.type === "escape") { if (pop) closePop(); else setPin(false); }
   if (m.type === "open-thread") { S.rail = true; S.focus = m.id; render(); }

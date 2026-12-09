@@ -181,6 +181,9 @@
     pin(el, "", el.getBoundingClientRect());
   }, true);
 
+  // A press in the page closes whatever menu the viewer has open.
+  document.addEventListener("mousedown", () => send({ type: "down" }), true);
+
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input,textarea,select,[contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "c") send({ type: "toggle-pin" });
