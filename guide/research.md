@@ -282,12 +282,20 @@ evidence before reading a sentence.
 - **Comparisons are tables.** Options, cases, buyers, partners, before and
   after: columns, not prose. Give case tables a "what it does not
   establish" column.
+- **Sets are explored, not listed and not cut.** More than about eight
+  like things (products, vendors, layers of a chain, cost lines, estimates
+  that disagree) go in an explorer: the whole set as a shape, each item
+  opening to its full record and source in place. Never a 40-row table,
+  and never a 6-row "selection" of one: `spacecat guide explore`.
+- **Every number is printed from one facts table** (`data-part="facts"`),
+  so each can show its kind and source and none can differ from itself.
 - **Evidence stays open.** At most four `<details>` on the page, and only
   for raw model inputs, method detail and the full source list. What a
   reader needs in order to judge a finding is never folded.
 - **Processes are numbered steps;** sets of like things are cards.
-- **Look at it** at desktop width and at 390 px before every publish, and
-  fix what you see.
+- **Check it, then look at it.** `spacecat check DIR -shots /tmp/shots`
+  before every publish; fix what it lists, look at the screenshots at both
+  widths, and fix what you see.
 
 ## Rules against defensive writing
 

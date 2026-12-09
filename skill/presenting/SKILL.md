@@ -165,8 +165,19 @@ was asked, which came back empty or failed, what the user or the agent set
 aside and why, who reviewed whom. You are the only one who sees the whole
 trail; the reader sees none of it unless you show it.
 
-**Look before every publish.** Take a screenshot of the page at desktop
-width and at 390 px, look at both, fix what is cramped, empty or broken.
+**Sets are explored, never cut.** When the research found forty products
+or sixty companies, the page holds all of them, in an explorer a reader
+filters and opens in place: read `spacecat guide explore` before building
+any section that holds a set, run `spacecat kit DIR` once, and write
+plain tables the kit turns into galleries, layer maps, matrices, range
+plots and breakdowns. Copy the rows from the studies in the working
+folder; do not retype a selection. Numbers a reader might quote are
+printed from one facts table.
+
+**Check, then look, before every publish.** Run `spacecat check DIR
+-shots /tmp/shots`: it opens the page at desktop width and at 390 px,
+opens every explorer item, and lists what is broken. Fix all of it, then
+look at the screenshots it saved and fix what is cramped, empty or ugly.
 Then act on every line the publish command prints with `!`, and publish
 again.
 

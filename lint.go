@@ -94,6 +94,8 @@ func lintResearch(page string) []string {
 
 var lintForm = regexp.MustCompile(`(?i)<form\b[^>]*>`)
 
+var lintTable = regexp.MustCompile(`<table[\s>]`)
+
 func lint(files map[string][]byte, description string) []string {
 	first := entry(slices.Collect(maps.Keys(files)))
 	var out []string
@@ -149,6 +151,20 @@ func lint(files map[string][]byte, description string) []string {
 			out = append(out, fmt.Sprintf("A fixed width of %dpx scrolls sideways on a phone. Use max-width with width:100%%.", px))
 			break
 		}
+	}
+	for _, at := range lintTable.FindAllStringIndex(page, -1) {
+		body, _, _ := strings.Cut(page[at[0]:], "</table>")
+		rows := strings.Count(body, "<tr")
+		if strings.Contains(body, "<thead") {
+			rows--
+		}
+		if rows > 15 && !strings.Contains(page[max(0, at[0]-300):at[0]], "data-kit=") {
+			out = append(out, fmt.Sprintf("A plain table of %d rows. Past 15 a reader stops reading and starts searching: keep every row and give it a form to explore (run `spacecat guide explore`).", rows))
+			break
+		}
+	}
+	if strings.Contains(page, "data-fact=") && !strings.Contains(page, `data-kit="facts"`) {
+		out = append(out, `Numbers are marked data-fact but the page has no facts table (<div data-kit="facts" id="facts">): run `+"`spacecat guide explore`.")
 	}
 	for _, m := range lintForm.FindAllString(page, -1) {
 		if !strings.Contains(m, "data-share-form") {

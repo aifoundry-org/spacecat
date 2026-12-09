@@ -55,6 +55,9 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   notices [-clear]            what is new for you: comments, replies, shares, answers
   delete PAGE
   guide [TOPIC]               how to make a page worth sharing; read before building one
+  kit DIR                     write kit.js into DIR: tables a reader explores (guide explore)
+  check FILE|DIR [-shots DIR] open the page in a browser at 1280 and 390 px, try what
+                              can be clicked, save screenshots, say what is wrong
   look list                   saved looks: notes on colours, fonts and tone
   look show NAME|@owner/NAME
   look save NAME FILE         FILE is a Markdown note; - reads standard input
@@ -86,8 +89,13 @@ func Run(ctx context.Context, c *client.Client, args []string, in io.Reader, out
 		fmt.Fprint(errw, cliUsage)
 		return ErrUsage
 	}
-	if args[0] == "guide" {
+	switch args[0] {
+	case "guide":
 		return printGuide(out, args[1:])
+	case "kit":
+		return writeKit(out, args[1:])
+	case "check":
+		return runCheck(ctx, out, args[1:])
 	}
 	return runCLI(ctx, c, args[0], args[1:], in, out, errw)
 }
@@ -214,29 +222,8 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 			return err
 		}
 		src := pos[0]
-		info, err := os.Stat(src)
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-				if err != nil || d.IsDir() {
-					if d != nil && d.IsDir() && strings.HasPrefix(d.Name(), ".") && p != src {
-						return filepath.SkipDir
-					}
-					return err
-				}
-				rel, _ := filepath.Rel(src, p)
-				req.Files[filepath.ToSlash(rel)], err = os.ReadFile(p)
-				return err
-			})
-		} else {
-			req.Files[filepath.Base(src)], err = os.ReadFile(src)
-		}
-		if err != nil {
-			return err
-		}
-		if req.Files, err = packSite(req.Files); err != nil {
+		var err error
+		if req.Files, err = readPage(src); err != nil {
 			return err
 		}
 		first := entry(slices.Collect(maps.Keys(req.Files)))
@@ -759,4 +746,33 @@ func audience(a artifactJSON) string {
 		return "shared with @" + strings.Join(a.People[1:], ", @")
 	}
 	return "private to @" + a.Owner
+}
+
+// readPage reads what a publish of src would hold: one file, or a folder,
+// with a folder of sections packed into its one page.
+func readPage(src string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	info, err := os.Stat(src)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		files[filepath.Base(src)], err = os.ReadFile(src)
+		return files, err
+	}
+	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			if d != nil && d.IsDir() && strings.HasPrefix(d.Name(), ".") && p != src {
+				return filepath.SkipDir
+			}
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		files[filepath.ToSlash(rel)], err = os.ReadFile(p)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return packSite(files)
 }

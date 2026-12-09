@@ -18,9 +18,9 @@ five seconds whether to read it. Build for that person.
 4. **Write one self-contained HTML file.** CSS in a `<style>` tag, scripts
    inline, data inline. Pictures go beside it in a folder you publish whole.
 5. **Publish**, read the warnings it prints, and fix them.
-6. **Look at it before you say it is done.** Open the printed address with
-   your browser tool at 1280 px wide and again at 390 px wide, and take a
-   screenshot of each. Fix and publish again if you see: text cut off or
+6. **Look at it before you say it is done.** `spacecat check DIR -shots
+   /tmp/shots` opens it at 1280 px and at 390 px, tries what can be
+   clicked, lists what is broken and saves screenshots: look at each. Fix and publish again if you see: text cut off or
    overlapping, sideways scrolling, a screen that is all prose, a chart
    without labels, anything under 14 px. Click every control once.
 7. Give the user the address, once.
@@ -49,6 +49,7 @@ Read the ones your page needs, before you write it.
 | `research` | what research or an investigation found: how not to turn it into a pitch, and how to argue a case from it when asked |
 | `site` | too much for one page: many sections behind a sidebar, source reports attached, still one page to the reader |
 | `charts` | numbers |
+| `explore` | a set of things: products, companies, layers, cost lines, estimates that disagree. Tables a reader filters and opens, a facts table, and `spacecat check` |
 | `diagrams` | a finding with a shape: a timeline, a block diagram, a flow, before and after, a matrix |
 | `interactive` | things to click: explorers, diagrams, tools, anything that fills the window |
 | `forms` | answers to collect: an RSVP, a poll, a sign-up sheet, a shared checklist |

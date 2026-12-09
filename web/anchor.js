@@ -200,6 +200,8 @@
     }
   });
   window.addEventListener("hashchange", () => send({ type: "hash", hash: location.hash }));
+  // A page that changes its address without a jump (the explorer kit) says so.
+  document.addEventListener("share:hash", () => send({ type: "hash", hash: location.hash }));
   new ResizeObserver(draw).observe(document.body);
   document.addEventListener("share:shown", draw);
   // Pages that redraw themselves get their new blocks named and marked.

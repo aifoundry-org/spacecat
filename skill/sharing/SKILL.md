@@ -19,13 +19,14 @@ A page you make to share is judged in seconds. Before writing one, run
 
 ```bash
 spacecat guide            # the steps, the rules, and the list of topics
-spacecat guide design     # then each topic the page needs: research, site, diagrams, charts, interactive, forms, decks, math, images, looks
+spacecat guide design     # then each topic the page needs: research, site, explore, diagrams, charts, interactive, forms, decks, math, images, looks
 ```
 
 and follow it. In short: say the finding first, show numbers and structure
-as pictures instead of prose, make it work on a phone, and look at the
-published page in your browser tool at 1280 and 390 px wide before telling
-the user it is ready. `publish` prints warnings marked `!`; fix them and
+as pictures instead of prose, make it work on a phone, give a set of things (products, companies,
+cost lines) an explorer instead of a long table (`spacecat kit`), and run
+`spacecat check DIR -shots /tmp/shots` and look at its screenshots before
+telling the user it is ready. `publish` prints warnings marked `!`; fix them and
 publish again. If the user has a saved look (`spacecat look list`),
 build in it.
 

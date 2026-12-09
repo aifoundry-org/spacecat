@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,18 +21,6 @@ import (
 
 // These tests drive the viewer in a real browser, with real pointer and key
 // events, as one person. They need Chrome: $SPACECAT_BROWSER, or one on PATH.
-
-func browserPath() string {
-	if p := os.Getenv("SPACECAT_BROWSER"); p != "" {
-		return p
-	}
-	for _, name := range []string{"headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return p
-		}
-	}
-	return ""
-}
 
 // tab is one person's browser tab on a world.
 type tab struct {
@@ -551,4 +538,93 @@ func TestViewerSite(t *testing.T) {
 	c.open("/@ann/study#/minion/a")
 	c.framed()
 	c.until(`document.querySelector("iframe").src.endsWith("#/minion/a")`)
+}
+
+// kitPage is a page that uses every form of the explorer kit.
+const kitPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kits</title><script src="kit.js"></script></head><body>
+<p>The cheapest kit costs <span data-fact="cheapest"></span>; one is <span data-fact="nope"></span>.</p>
+<div data-kit="gallery" id="kits" data-facets="Country"><table><thead><tr><th>Name<th>Country<th>Price<th data-detail>Notes</tr></thead><tbody>
+<tr><td>Alpha<td>US<td>900<td>Runs PX4, <a href="https://example.com/a">source</a>
+<tr><td>Bravo<td>Ukraine<td>300<td>Made in Kyiv
+<tr><td>Charlie<td>US, Ukraine<td>500<td>Assembled in both
+</tbody></table></div>
+<div data-kit="layers" id="chain"><table><thead><tr><th>Name<th>Layer<th data-detail>Role</tr></thead><tbody>
+<tr><td>Rockchip<td>Chip<td>Makes the processor
+<tr><td>Radxa<td>Board<td>Puts it on a board
+</tbody></table></div>
+<div data-kit="matrix" id="fit" data-scale="yes,partly,no"><table><thead><tr><th>Kit<th>Open<th>Cheap</tr></thead><tbody>
+<tr><th>Alpha<td>yes<span data-more> PX4 and ROS 2 sources are public.</span><td>no
+<tr><th>Bravo<td>partly<td>yes
+</tbody></table></div>
+<div data-kit="ranges" id="size" data-unit="bn"><table><thead><tr><th>Market<th>Size<th>Source</tr></thead><tbody>
+<tr><td>Drones<td>12<td>Analyst one
+<tr><td>Drones<td>48<td>Analyst two
+<tr><td>Kits<td>2<td>Own count
+</tbody></table></div>
+<div data-kit="breakdown" id="bom" data-unit="USD"><table><thead><tr><th>Part<th>Cost<th>Parent<th>Maker</tr></thead><tbody>
+<tr><td>Avionics<td>60<td><td>several
+<tr><td>Airframe<td>40<td><td>in house
+<tr><td>Processor<td>45<td>Avionics<td>custom
+<tr><td>Radio<td>15<td>Avionics<td>bought
+</tbody></table></div>
+<div data-kit="facts" id="facts"><table><thead><tr><th>Id<th>Value<th>Kind<th>Source</tr></thead><tbody>
+<tr><td>cheapest<td>$300<td>from the source<td>Bravo price list
+</tbody></table></div>
+</body></html>`
+
+// The explorer kit turns marked tables into forms a reader explores in
+// place: filter, open one item, go inside a part, read a number's source.
+func TestKit(t *testing.T) {
+	w := newWorld(t)
+	kit, err := webFS.ReadFile("web/kit.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.publish("ann", publishRequest{Slug: "kits", Files: map[string][]byte{"index.html": []byte(kitPage), "kit.js": kit}})
+	b := openTab(t, w, "ann")
+	b.open("/c/@ann/kits/1/")
+	b.until(`document.documentElement.dataset.kitReady === "1"`)
+	// Every form drew; the one mistake on the page is named.
+	b.until(`Kit.hosts.length === 6 && Kit.errors.length === 1 && Kit.errors[0].includes('no fact "nope"')`)
+
+	// Gallery: a filter narrows, a card opens its whole record in place.
+	b.until(`document.querySelector("#kits .kit-count").textContent === "3"`)
+	b.click(`#kits .kit-facet button[data-value="Ukraine"]`)
+	b.until(`document.querySelector("#kits .kit-count").textContent === "2 of 3" && !document.getElementById("kits--alpha")`)
+	b.click("#kits--bravo")
+	b.until(`document.querySelector("#kits .kit-detail").innerText.includes("Made in Kyiv") && location.hash === "#kits--bravo"`)
+	b.click("#kits .kit-view")
+	b.until(`!document.querySelector("#kits .kit-table").hidden && document.querySelector("#kits .kit-grid").hidden && document.querySelector("#kits tbody tr").hidden`)
+
+	// Layers: one band per layer, names only until opened.
+	b.until(`[...document.querySelectorAll("#chain .kit-band")].map((e) => e.firstChild.textContent).join() === "Chip,Board"`)
+	b.click("#chain--radxa")
+	b.sees("Puts it on a board")
+
+	// Matrix: a cell opens what is behind it.
+	b.until(`getComputedStyle(document.querySelector("#fit [data-more]")).display === "none"`)
+	b.click("#fit--alpha--open")
+	b.until(`document.querySelector("#fit .kit-detail").innerText.includes("Alpha × Open") && document.querySelector("#fit .kit-detail").innerText.includes("ROS 2 sources are public")`)
+
+	// Ranges: sources that disagree sit on one line; a dot names its source.
+	b.until(`document.querySelector("#size .kit-val").textContent.startsWith("12–48 bn")`)
+	b.click("#size--drones-2")
+	b.until(`document.querySelector("#size .kit-detail").innerText.includes("Analyst two")`)
+
+	// Breakdown: selecting a part twice goes inside it.
+	b.until(`document.querySelectorAll("#bom .kit-row").length === 2`)
+	b.click("#bom--avionics")
+	b.until(`document.querySelector("#bom .kit-detail").innerText.includes("Look inside: 2 parts")`)
+	b.click("#bom--avionics")
+	b.until(`document.querySelectorAll("#bom .kit-row").length === 2 && !!document.getElementById("bom--radio") && document.querySelector("#bom .kit-crumbs").innerText.includes("Avionics")`)
+
+	// Facts: the number is printed from the table and shows its source.
+	b.until(`document.querySelector('[data-fact="cheapest"]').textContent === "$300"`)
+	b.click(`[data-fact="cheapest"]`)
+	b.until(`document.querySelector(".kit-pop").innerText.includes("Bravo price list")`)
+
+	// An address that names an item opens it.
+	c := openTab(t, w, "ann")
+	c.open("/c/@ann/kits/1/#kits--charlie")
+	c.until(`!!document.querySelector("#kits .kit-detail") && document.querySelector("#kits .kit-detail").innerText.includes("Assembled in both")`)
 }

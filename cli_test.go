@@ -474,3 +474,53 @@ func TestCLIPublishSite(t *testing.T) {
 	os.WriteFile(filepath.Join(out, "index.html"), []byte(goodPage), 0o644)
 	has(t, s.fails("publish", out, "-to", "study"), "index.html", "pages/")
 }
+
+// `spacecat kit` and `spacecat check` need no service: one writes the
+// explorer kit beside a page, the other opens the page in a browser at two
+// widths, tries what can be clicked, and says what is wrong.
+func TestCLICheck(t *testing.T) {
+	if browserPath() == "" {
+		t.Skip("no browser")
+	}
+	c := client.Dial(filepath.Join(t.TempDir(), "none.sock"))
+	run := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := Run(context.Background(), c, args, nil, &out, &out)
+		return out.String(), err
+	}
+	good := t.TempDir()
+	if out, err := run("kit", good); err != nil {
+		t.Fatal(err, out)
+	}
+	if data, err := os.ReadFile(filepath.Join(good, "kit.js")); err != nil || !strings.Contains(string(data), "data-kit") {
+		t.Fatal(err)
+	}
+	page := strings.Replace(kitPage, `; one is <span data-fact="nope"></span>`, "", 1)
+	os.WriteFile(filepath.Join(good, "index.html"), []byte(page), 0o644)
+	shots := t.TempDir()
+	out, err := run("check", good, "-shots", shots)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	has(t, out, "1280 px: ok", "390 px: ok", "5 explorers, 16 items, each opens", "1 number printed from the facts table")
+	for _, name := range []string{"1280-1.png", "390-1.png"} {
+		if info, err := os.Stat(filepath.Join(shots, name)); err != nil || info.Size() < 1000 {
+			t.Fatal(name, err)
+		}
+	}
+
+	bad := t.TempDir()
+	rows := strings.Repeat("<tr><td>a<td>b</tr>", 20)
+	os.WriteFile(filepath.Join(bad, "index.html"), []byte(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bad</title></head><body>
+<div style="width:1700px">wide</div><a href="#nowhere">go</a><img src="gone.png"><p style="font-size:9px">tiny words</p>
+<div data-kit="gallery" id="g"><p>no table</p></div><table><thead><tr><th>A<th>B</tr></thead><tbody>`+rows+`</tbody></table>
+<script src="kit.js"></script><script>undefinedFunction()</script></body></html>`), 0o644)
+	if out, err := run("kit", bad); err != nil {
+		t.Fatal(err, out)
+	}
+	out, err = run("check", bad, "-shots", t.TempDir())
+	if err == nil {
+		t.Fatal("a broken page passed:\n" + out)
+	}
+	has(t, out, "undefinedFunction", "scrolls sideways", `#nowhere`, "gone.png", "under 12 px", `needs a <table>`, "20 rows")
+}

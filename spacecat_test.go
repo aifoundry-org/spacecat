@@ -318,6 +318,15 @@ func TestLint(t *testing.T) {
 	if got := lint(map[string][]byte{"index.html": []byte(good + `<form><input name="a"></form><form data-share-form="x"></form>`), "img/a.png": {1}}, "d"); len(got) != 1 || !strings.Contains(got[0], "data-share-form") {
 		t.Errorf("form lint = %q", got)
 	}
+	// A long plain table is data nobody reads; one the kit explores is fine.
+	rows := "<table><tbody>" + strings.Repeat("<tr><td>a</td></tr>", 16) + "</tbody></table>"
+	if got := lint(map[string][]byte{"index.html": []byte(good + rows), "img/a.png": {1}}, "d"); len(got) != 1 || !strings.Contains(got[0], "16 rows") || !strings.Contains(got[0], "spacecat guide explore") {
+		t.Errorf("long table lint = %q", got)
+	}
+	kit := `<div data-kit="gallery" id="g">` + rows + `</div><script src="kit.js"></script><span data-fact="x"></span>`
+	if got := lint(map[string][]byte{"index.html": []byte(good + kit), "img/a.png": {1}}, "d"); len(got) != 2 || !strings.Contains(got[0], "kit.js is not among") || !strings.Contains(got[1], `data-kit="facts"`) {
+		t.Errorf("kit lint = %q", got)
+	}
 	// A page that says it is research is held to the parts research needs.
 	research := good + `<meta name="share-kind" content="research"><section data-part="question"></section><section data-part="unknowns"></section>`
 	got = strings.Join(lint(map[string][]byte{"index.html": []byte(research), "img/a.png": {1}}, "d"), "\n")
