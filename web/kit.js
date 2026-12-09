@@ -65,7 +65,7 @@
       const values = (r, c) => r.text[c.i].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
       // With no filters named, columns of a few repeating short values serve.
       const repeats = (c) => { const n = new Set(d.rows.flatMap((r) => values(r, c))).size; return n > 1 && n <= 8 && n <= d.rows.length / 2 && d.rows.every((r) => r.text[c.i].length <= 28); };
-      const facets = host.hasAttribute("data-facets") ? list(host, "facets").map((n) => d.col(n) || fail(host, `no column "${n}" to filter by`)).filter(Boolean) : d.cols.filter((c) => c.i > 0 && repeats(c)).slice(0, 2);
+      const facets = host.hasAttribute("data-facets") ? list(host, "facets").map((n) => d.col(n) || fail(host, `no column "${n}" to filter by`)).filter(Boolean) : d.cols.filter((c) => c.i > 0 && c.name !== host.dataset.group && repeats(c)).slice(0, 2);
       const group = host.dataset.group ? d.col(host.dataset.group) : null;
       if (host.dataset.group && !group) fail(host, `no column "${host.dataset.group}" to group by`);
       const compact = host.hasAttribute("data-compact");
