@@ -236,6 +236,9 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 		if err != nil {
 			return err
 		}
+		if req.Files, err = packSite(req.Files); err != nil {
+			return err
+		}
 		first := entry(slices.Collect(maps.Keys(req.Files)))
 		if first == "" {
 			return fmt.Errorf("%s has no .html or .md file to open", src)

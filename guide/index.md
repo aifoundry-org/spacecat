@@ -47,6 +47,7 @@ Read the ones your page needs, before you write it.
 |---|---|
 | `design` | always: layout, type, colour, writing |
 | `research` | what research or an investigation found: how not to turn it into a pitch, and how to argue a case from it when asked |
+| `site` | too much for one page: many sections behind a sidebar, source reports attached, still one page to the reader |
 | `charts` | numbers |
 | `diagrams` | a finding with a shape: a timeline, a block diagram, a flow, before and after, a matrix |
 | `interactive` | things to click: explorers, diagrams, tools, anything that fills the window |

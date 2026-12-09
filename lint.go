@@ -1,6 +1,7 @@
 package spacecat
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"net/url"
@@ -113,6 +114,9 @@ func lint(files map[string][]byte, description string) []string {
 	for p, data := range files {
 		if ext := path.Ext(p); ext != ".html" && ext != ".htm" {
 			continue
+		}
+		if strings.HasPrefix(p, "pages/") && bytes.Contains(files["index.html"], []byte(siteMark)) {
+			continue // a site's index.html holds them, and their links start from it
 		}
 		for _, m := range lintRef.FindAllSubmatch(data, -1) {
 			ref := string(m[1])

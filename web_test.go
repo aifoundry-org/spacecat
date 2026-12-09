@@ -525,3 +525,30 @@ func TestViewerQuotesSelection(t *testing.T) {
 		t.Fatalf("threads: %+v", threads)
 	}
 }
+
+// A site is one page whose sections are routes: the address follows the
+// reader, and a comment on a section that is not showing brings it up.
+func TestViewerSite(t *testing.T) {
+	w := newWorld(t)
+	files, err := packSite(map[string][]byte{
+		"head.html":                 []byte(`<title>Two cores</title><meta name="description" content="d">`),
+		"pages/01-overview.html":    []byte(`<h1>Overview</h1><p>Start.</p>`),
+		"pages/02-minion/01-a.html": []byte(`<h1>Lineage</h1><p data-part="deep">Libraries survive.</p>`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.publish("ann", publishRequest{Slug: "study", Files: files})
+	w.call("ann", "POST", "/api/a/ann/study/comments", map[string]string{"body": "Which libraries?", "block": "part:deep"}, nil)
+	b := openTab(t, w, "ann")
+	b.open("/@ann/study")
+	b.framed()
+	b.click(`button[aria-label="Comments, 1 open"]`)
+	b.click(`[data-thread="1"] button.where`)
+	b.until(`location.hash === "#/minion/a"`)
+	// Opened at a route, the page starts there.
+	c := openTab(t, w, "ann")
+	c.open("/@ann/study#/minion/a")
+	c.framed()
+	c.until(`document.querySelector("iframe").src.endsWith("#/minion/a")`)
+}

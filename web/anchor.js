@@ -111,6 +111,7 @@
     }
     if (!state.markers) return;
     for (const [el, threads] of perBlock) {
+      if (!el.getClientRects().length) continue; // in a section that is not showing
       marked.add(el);
       const m = marker(el, String(threads.reduce((n, t) => n + t.count, 0)), "");
       m.title = "Open the comments on this";
@@ -192,12 +193,15 @@
     if (e.data.type === "scroll-to") {
       const el = find(e.data.block);
       if (!el) return;
+      // A page that shows one section at a time brings this one up.
+      el.dispatchEvent(new Event("share:show", { bubbles: true }));
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       el.classList.remove("share-flash"); void el.offsetWidth; el.classList.add("share-flash");
     }
   });
   window.addEventListener("hashchange", () => send({ type: "hash", hash: location.hash }));
   new ResizeObserver(draw).observe(document.body);
+  document.addEventListener("share:shown", draw);
   // Pages that redraw themselves get their new blocks named and marked.
   let queued = false;
   new MutationObserver((records) => {

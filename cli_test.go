@@ -436,3 +436,41 @@ func TestCLIListen(t *testing.T) {
 		t.Fatalf("told to listen though Shelley delivers:\n%s", out)
 	}
 }
+
+// A folder with pages/ is published as one page with a sidebar: the reader
+// gets a single file, the author keeps small ones.
+func TestCLIPublishSite(t *testing.T) {
+	s := newSock(t)
+	dir := filepath.Dir(s.file("study/head.html", `<title>Two cores</title><meta name="description" content="What changed."><style>.x{color:red}</style>`))
+	for name, content := range map[string]string{
+		"pages/01-overview.html":           `<h1>Overview</h1><p>Start <a href="#/minion/lineage">here</a>.</p>`,
+		"pages/02-minion/01-lineage.html":  `<h1>Where v2 came from</h1><p data-part="deep">Libraries survive.</p><img src="img/a.svg">`,
+		"pages/02-minion/02-pipeline.md":   "# The pipeline lost stages\n\nEleven to seven.\n",
+		"pages/09-source-reports/audit.md": "# Audit\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+		"img/a.svg":                        "<svg/>",
+	} {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(content), 0o644)
+	}
+	got := s.ok("publish", dir, "-slug", "study")
+	has(t, got, "Published version 1 of “Two cores”")
+	if strings.Contains(got, "Broken link") {
+		t.Fatalf("a section's links start from the page:\n%s", got)
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	has(t, s.ok("read", "study", "-o", out), filepath.Join(out, "index.html"), filepath.Join(out, "pages", "01-overview.html"), filepath.Join(out, "img", "a.svg"))
+	data, _ := os.ReadFile(filepath.Join(out, "index.html"))
+	has(t, string(data), `<title>Two cores</title>`, `.x{color:red}`, `name="viewport"`,
+		`data-route="overview"`, `data-route="minion/lineage"`, `data-route="source-reports/audit"`,
+		`<a href="#/minion/pipeline">The pipeline lost stages</a>`, `>Minion<`, `>Source reports<`,
+		`<table>`, `data-part="deep"`)
+	if strings.Index(string(data), `data-route="overview"`) > strings.Index(string(data), `data-route="minion/lineage"`) {
+		t.Fatal("pages out of order")
+	}
+	// What was read back publishes again; a hand-written index.html is not overwritten.
+	os.WriteFile(filepath.Join(out, "pages", "01-overview.html"), []byte(`<h1>Overview</h1><p>Changed.</p>`), 0o644)
+	has(t, s.ok("publish", out, "-to", "study"), "Published version 2")
+	os.WriteFile(filepath.Join(out, "index.html"), []byte(goodPage), 0o644)
+	has(t, s.fails("publish", out, "-to", "study"), "index.html", "pages/")
+}
