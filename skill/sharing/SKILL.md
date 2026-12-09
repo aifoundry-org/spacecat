@@ -19,7 +19,7 @@ A page you make to share is judged in seconds. Before writing one, run
 
 ```bash
 spacecat guide            # the steps, the rules, and the list of topics
-spacecat guide design     # then each topic the page needs: charts, interactive, forms, decks, math, images, looks
+spacecat guide design     # then each topic the page needs: research, site, diagrams, charts, interactive, forms, decks, math, images, looks
 ```
 
 and follow it. In short: say the finding first, show numbers and structure
@@ -37,6 +37,10 @@ first. It lays out what was found, for and against, shows its evidence in
 charts and tables, says how the research went and who did what, and checks at the end the
 examples and hypotheses people brought; it does not argue for a conclusion, however firmly the user
 leaned towards one. A page that argues a case is made only when asked for.
+It opens with the key findings, each with what it rests on; draws what has
+a shape (`spacecat guide diagrams`); and when it would run past about
+3,000 words it is a site: a folder of small section files that publishes
+as one page with a sidebar (`spacecat guide site`).
 
 A page cut out of a website has links that start with `/` and lead nowhere
 here. Publish it with `-base https://THE-SITE`: such links then go to the

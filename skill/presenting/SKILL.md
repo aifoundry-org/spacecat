@@ -44,6 +44,22 @@ the conversation by its id.
 Run `spacecat guide research` now and follow it; it is the shape of your
 page and the rules for writing it. The points that matter most:
 
+- **Key findings come first.** The page opens with three to seven
+  findings, each a fact with its number and an evidence label (measured,
+  from the source, inferred, assumed), then the summary-of-findings table:
+  number, what it rests on, how sure, what would change it. Facts, never
+  advice.
+- **Headings state what was found** ("The v2 front end drops four
+  stages"), not a topic and not a question, and never what to do.
+- **What has a shape is drawn.** History as a timeline, parts as a block
+  diagram, two designs as the same diagram twice, rival explanations as a
+  matrix: run `spacecat guide diagrams`. A sentence above each picture
+  says what it shows.
+- **Large work is a site, not a long page.** Past about 3,000 words, or
+  with several subjects, or with source reports worth attaching: run
+  `spacecat guide site` and build a folder of small section files. The
+  reader still gets one page, with a sidebar and an overview that answers
+  on one screen. Decide this at the skeleton; moving later costs a rewrite.
 - **The question** comes from the conversation's first request from the
   user. Find it (read the start of the conversation by its id if your
   reference does not reach that far). Do not paste it on the page: tell in
@@ -102,9 +118,11 @@ doing (a few words, as often as it changes):
     spacecat working PAGE "Reading the benchmark results"
 
 Then publish a first version that is honest about being a start: a title
-that names the problem or field studied (not a solution, not a verdict), the question told in a few lines, the list of
-contents, and the sections of the research guide, each a heading with one
-line on what it will show, marked as to come. Give each section a `data-part` name so comments can be
+that names the problem or field studied (not a solution, not a verdict), the key findings so far (even two, marked
+as early), the question told in a few lines, the list of contents, and the
+sections of the research guide, each with one line on what it will show,
+marked as to come. For a site that is `head.html`, the overview and one
+stub file per section. Give each section a `data-part` name so comments can be
 pinned to it. Build in `PAGE_DIR`:
 
     spacecat publish PAGE_DIR -slug PAGE -title "…" -description "…" -m "Outline"
@@ -126,6 +144,13 @@ it, do not bury it" in `spacecat guide research`; `spacecat guide charts`).
 Prose explains what a visual cannot. Fold away only raw inputs, method
 detail and the full source list: at most four `<details>`. Use the guide's
 starter for the history timeline.
+
+**Draw before you write.** For each section ask what shape its finding has
+and make that picture first (`spacecat guide diagrams`); the prose is what
+the picture cannot say. Where a number comes from assumed inputs, let the
+reader move them. Give newcomers a short "New to this? Start here" that an
+expert can skip. Attach the conversation's long reports whole, as source
+sections of a site, and link each finding to the one it rests on.
 
 **Make it easy to read** ("Easy to read" in the guide): an introduction a
 newcomer can follow, short sentences and paragraphs, a few words per table
