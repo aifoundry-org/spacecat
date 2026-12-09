@@ -88,6 +88,19 @@ func (s *Server) handleContent(w http.ResponseWriter, r *http.Request) error {
 	h.Set("Content-Security-Policy", contentCSP)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "private, no-cache")
+	// local reads what a page names: the service's own scripts, or a file
+	// published beside the page.
+	local := func(ref string) ([]byte, bool) {
+		if name, ok := strings.CutPrefix(ref, "/static/"); ok {
+			data, err := webFS.ReadFile("web/" + name)
+			return data, err == nil
+		}
+		if strings.Contains(ref, ":") || strings.HasPrefix(ref, "/") || strings.ContainsAny(ref, "?#") {
+			return nil, false
+		}
+		data, ok, err := repo.file(r.Context(), v.Commit, path.Join(path.Dir(p), ref))
+		return data, ok && err == nil
+	}
 	switch path.Ext(p) {
 	case ".md":
 		var body bytes.Buffer
@@ -99,28 +112,32 @@ func (s *Server) handleContent(w http.ResponseWriter, r *http.Request) error {
 		if strings.Contains(page, "data-kit=") {
 			page += `<script src="/static/kit.js"></script>`
 		}
-		fmt.Fprintf(w, markdownPage, html.EscapeString(a.Title), page, anchorTag)
+		var out bytes.Buffer
+		fmt.Fprintf(&out, markdownPage, html.EscapeString(a.Title), page, anchorTag)
+		w.Write(carried(out.Bytes(), local))
 	case ".html", ".htm":
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		// The page script gives the page window.share and must run before
 		// the page's own; the anchor script draws comment markers and
 		// reports clicks and selections to the viewer around the frame.
+		var out bytes.Buffer
 		for _, re := range pageTagAfter {
 			if m := re.FindIndex(data); m != nil {
-				w.Write(data[:m[1]])
+				out.Write(data[:m[1]])
 				data = data[m[1]:]
 				break
 			}
 		}
-		fmt.Fprint(w, pageTag)
+		out.WriteString(pageTag)
 		if i := bytes.LastIndex(bytes.ToLower(data), []byte("</body>")); i >= 0 {
-			w.Write(data[:i])
-			fmt.Fprint(w, anchorTag)
-			w.Write(data[i:])
+			out.Write(data[:i])
+			out.WriteString(anchorTag)
+			out.Write(data[i:])
 		} else {
-			w.Write(data)
-			fmt.Fprint(w, anchorTag)
+			out.Write(data)
+			out.WriteString(anchorTag)
 		}
+		w.Write(carried(out.Bytes(), local))
 	default:
 		ct := mime.TypeByExtension(path.Ext(p))
 		if ct == "" || strings.HasPrefix(ct, "text/html") {
@@ -153,3 +170,67 @@ img{max-width:100%%}hr{border:0;border-top:1px solid #e3e0d9;margin:2em 0}
 details{background:#1e1e22}summary{color:#a8a6a1}
 th,td,hr,details,details[open]>summary{border-color:#34343a}blockquote{border-color:#44444b;color:#a8a6a1}a{color:#9b9bf5}}
 </style></head><body><main>%s</main>%s</body></html>`
+
+var (
+	// Whole comments, scripts and styles, so that nothing inside one is
+	// taken for a tag.
+	carriedTag = regexp.MustCompile(`(?is)<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<link\b[^>]*>`)
+	openTag    = regexp.MustCompile(`(?s)^<[a-zA-Z]+([^>]*)>(.*)$`)
+	tagAttr    = regexp.MustCompile(`(?s)([^\s=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?`)
+)
+
+// carried puts into a page the scripts and stylesheets it would load from
+// this service. The frame a page lives in has no origin, so some browsers
+// send no cookies with what it loads, and a sign-in proxy in front of the
+// service then answers with its sign-in page instead of the file.
+func carried(page []byte, local func(ref string) ([]byte, bool)) []byte {
+	var last []string // deferred scripts: they run after the rest
+	out := carriedTag.ReplaceAllStringFunc(string(page), func(tag string) string {
+		m := openTag.FindStringSubmatch(tag)
+		if m == nil {
+			return tag
+		}
+		attr, kept := map[string]string{}, ""
+		for _, a := range tagAttr.FindAllStringSubmatch(m[1], -1) {
+			name := strings.ToLower(a[1])
+			attr[name] = strings.Trim(a[2], `"'`)
+			if name != "src" && name != "defer" && name != "async" {
+				kept += " " + a[0]
+			}
+		}
+		_, deferred := attr["defer"]
+		_, async := attr["async"]
+		switch strings.ToLower(tag[1:5]) {
+		case "scri":
+			if attr["src"] == "" || attr["type"] == "module" || strings.TrimSpace(strings.TrimSuffix(strings.ToLower(m[2]), "</script>")) != "" {
+				return tag
+			}
+			code, ok := local(attr["src"])
+			if !ok {
+				return tag
+			}
+			script := "<script" + kept + ">" + strings.ReplaceAll(string(code), "</script", `<\/script`) + "</script>"
+			if deferred || async {
+				last = append(last, script)
+				return ""
+			}
+			return script
+		case "link":
+			css, ok := local(attr["href"])
+			if !ok || !strings.EqualFold(attr["rel"], "stylesheet") {
+				return tag
+			}
+			media := ""
+			if attr["media"] != "" {
+				media = ` media="` + html.EscapeString(attr["media"]) + `"`
+			}
+			return "<style" + media + ">" + strings.ReplaceAll(string(css), "</style", `<\/style`) + "</style>"
+		}
+		return tag
+	})
+	end := strings.LastIndex(strings.ToLower(out), "</body>")
+	if end < 0 {
+		end = len(out)
+	}
+	return []byte(out[:end] + strings.Join(last, "") + out[end:])
+}

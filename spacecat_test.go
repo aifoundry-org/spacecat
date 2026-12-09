@@ -174,7 +174,12 @@ func TestContentIsSandboxed(t *testing.T) {
 			t.Errorf("%q: %d, CSP %q", p, rec.Code, csp)
 		}
 	}
-	if body := get("/c/@ann/doc/1/").Body.String(); body != `<script src="/static/page.js"></script><body><p>hi</p><script src="/static/anchor.js"></script></body>` {
+	// The page asks for nothing it needs to work: a frame with no origin
+	// sends no cookies in some browsers, and a sign-in proxy in front of the
+	// service then refuses what the page loads.
+	pageJS, _ := webFS.ReadFile("web/page.js")
+	anchorJS, _ := webFS.ReadFile("web/anchor.js")
+	if body := get("/c/@ann/doc/1/").Body.String(); body != "<script>"+string(pageJS)+"</script><body><p>hi</p><script>"+string(anchorJS)+"</script></body>" {
 		t.Errorf("html: %s", body)
 	}
 	if body := get("/c/@ann/doc/1/notes.md").Body.String(); !strings.Contains(body, "<h1") || !strings.Contains(body, "<details><summary>more</summary>") || !strings.Contains(body, "<em>inside</em>") {
@@ -838,5 +843,41 @@ func TestOneSchemaFileBeforeTheFirstRelease(t *testing.T) {
 	}
 	if want := []string{"000-migrations.sql", "001-init.sql"}; !slices.Equal(names, want) {
 		t.Fatalf("schema files %v, want %v: fold the change into 001-init.sql", names, want)
+	}
+}
+
+func TestPageCarriesItsOwnFiles(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "kit", Files: map[string][]byte{
+		"index.html": []byte(`<head><link rel="stylesheet" href="css/look.css"><LINK href='print.css' rel=stylesheet media="print">` +
+			`<link rel="icon" href="i.png"></head><body><script src="lib/app.js"></script><script defer src="./late.js" ></script>` +
+			`<script src="https://cdn.example/x.js"></script><script src="missing.js"></script><script src="/static/kit.js"></script><script type="module" src="lib/app.js"></script>` +
+			`<script>s = '<script src="late.js"></script><!-- <link rel="stylesheet" href="print.css"> --></body>`),
+		"css/look.css": []byte("p{color:red}/* </style> */"), "print.css": []byte("p{color:#000}"),
+		"lib/app.js": []byte(`let a = "</script>"`), "late.js": []byte("let b"), "i.png": {1},
+		"notes.md": []byte("| a | b |\n|---|---|\n" + strings.Repeat("| 1 | 2 |\n", 20)),
+	}})
+	get := func(path string) string {
+		rec := httptest.NewRecorder()
+		w.srv.Handler(true, func(*http.Request) (Viewer, error) { return Viewer{Name: "ann"}, nil }).
+			ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec.Body.String()
+	}
+	body := get("/c/@ann/kit/1/")
+	has(t, body, `<style>p{color:red}/* <\/style> */</style>`, `<style media="print">p{color:#000}</style>`, `<link rel="icon" href="i.png">`,
+		`<script>let a = "<\/script>"</script>`, `<script src="https://cdn.example/x.js"></script>`, `<script src="missing.js"></script>`,
+		// Left as they are: a module (its imports are relative to its own
+		// address), and what only looks like a tag.
+		`<script type="module" src="lib/app.js"></script>`, `<script>s = '<script src="late.js"></script>`, `<!-- <link rel="stylesheet" href="print.css"> -->`)
+	// A deferred script still runs after everything else in the page.
+	if !strings.HasSuffix(body, "</script><script>let b</script></body>") || strings.Count(body, "let b") != 1 {
+		t.Errorf("deferred script is not last:\n%.300s", body[len(body)-300:])
+	}
+	kit, _ := webFS.ReadFile("web/kit.js")
+	if strings.Contains(body, "/static/") || !strings.Contains(body, string(kit)[:200]) {
+		t.Errorf("the service's own scripts are not in the page:\n%.600s", body)
+	}
+	if md := get("/c/@ann/kit/1/notes.md"); strings.Contains(md, `src="/static/`) || !strings.Contains(md, "data-kit=") {
+		t.Errorf("markdown still loads scripts:\n%.300s", md)
 	}
 }
