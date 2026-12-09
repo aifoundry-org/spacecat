@@ -443,7 +443,7 @@ func TestCLIPublishSite(t *testing.T) {
 	s := newSock(t)
 	dir := filepath.Dir(s.file("study/head.html", `<title>Two cores</title><meta name="description" content="What changed."><style>.x{color:red}</style>`))
 	for name, content := range map[string]string{
-		"pages/01-overview.html":           `<h1>Overview</h1><p>Start <a href="#/minion/lineage">here</a>.</p>`,
+		"pages/01-overview.html":           `<h1 data-nav="Overview">Two cores, compared</h1><p>Start <a href="#/minion/lineage">here</a>.</p>`,
 		"pages/02-minion/01-lineage.html":  `<h1>Where v2 came from</h1><p data-part="deep">Libraries survive.</p><img src="img/a.svg">`,
 		"pages/02-minion/02-pipeline.md":   "# The pipeline lost stages\n\nEleven to seven.\n",
 		"pages/09-source-reports/audit.md": "# Audit\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
@@ -463,7 +463,7 @@ func TestCLIPublishSite(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(out, "index.html"))
 	has(t, string(data), `<title>Two cores</title>`, `.x{color:red}`, `name="viewport"`,
 		`data-route="overview"`, `data-route="minion/lineage"`, `data-route="source-reports/audit"`,
-		`<a href="#/minion/pipeline">The pipeline lost stages</a>`, `>Minion<`, `>Source reports<`,
+		`<a href="#/minion/pipeline">The pipeline lost stages</a>`, `>Minion<`, `>Source reports<`, `<a href="#/overview">Overview</a>`,
 		`<table>`, `data-part="deep"`)
 	if strings.Index(string(data), `data-route="overview"`) > strings.Index(string(data), `data-route="minion/lineage"`) {
 		t.Fatal("pages out of order")

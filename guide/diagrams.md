@@ -35,6 +35,10 @@ it a picture is decoration: leave it out.
 - **Same thing, same place, same colour** across every picture on the page.
   One accent colour marks what the picture is about; everything else is
   grey.
+- **No label touches another.** Text set along one line collides as soon
+  as two marks are close: alternate labels above and below, step their
+  heights, or number the marks and list them under the picture. Check it
+  in the screenshot; this is the commonest fault in a drawn timeline.
 - **No ornament:** no shadows, gradients, 3D, icons for their own sake, or
   grid lines the reader does not need.
 - **Readable at 390 px.** Give the SVG a `viewBox` and `width:100%`; text

@@ -22,6 +22,7 @@ const siteMark = `<meta name="generator" content="spacecat site">`
 var (
 	siteOrder = regexp.MustCompile(`^\d+-`)
 	siteH1    = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
+	siteNav   = regexp.MustCompile(`(?is)<h1[^>]*\sdata-nav="([^"]*)"`)
 )
 
 type sitePage struct{ route, group, title, body string }
@@ -60,6 +61,9 @@ func packSite(files map[string][]byte) (map[string][]byte, error) {
 		page.route = strings.Join(parts, "/")
 		if m := siteH1.FindStringSubmatch(page.body); m != nil {
 			page.title = strings.TrimSpace(html.UnescapeString(lintTag.ReplaceAllString(m[1], "")))
+		}
+		if m := siteNav.FindStringSubmatch(page.body); m != nil {
+			page.title = html.UnescapeString(m[1])
 		}
 		pages = append(pages, page)
 	}

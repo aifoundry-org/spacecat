@@ -25,8 +25,10 @@ Below that, one page is better.
 
     spacecat publish PAGE_DIR -slug PAGE -m "Adds the pipeline section"
 
-- Each file is a **fragment**: start with `<h1>`, no `<html>`, `<head>` or
-  `<body>`. Its `<h1>` is its name in the sidebar: keep it short.
+- Each file is a **fragment**: start with one `<h1>`, no `<html>`,
+  `<head>` or `<body>`. Its `<h1>` is its name in the sidebar. Where the
+  sidebar wants a shorter name, say it: `<h1 data-nav="Overview">The
+  report's full title</h1>`. The overview's `<h1>` is the report's title.
 - The number prefix orders files and groups and is dropped from addresses:
   `pages/02-minion/01-lineage.html` is `#/minion/lineage`. A directory
   `02-minion` shows as the group "Minion".
