@@ -256,8 +256,44 @@ func TestCLISetup(t *testing.T) {
 	s := newSock(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// systemctl and loginctl are stand-ins: what setup runs is logged, and
+	// loginctl answers whether the user lingers from the file linger.
+	bin := t.TempDir()
+	for name, script := range map[string]string{
+		"systemctl": "#!/bin/sh\necho systemctl \"$@\" >> " + bin + "/ran\n[ -e " + bin + "/broken ] && { echo 'Failed to connect to bus' >&2; exit 1; }\nexit 0\n",
+		"loginctl":  "#!/bin/sh\necho loginctl \"$@\" >> " + bin + "/ran\ncat " + bin + "/linger\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	ran := func() string {
+		b, _ := os.ReadFile(filepath.Join(bin, "ran"))
+		os.Remove(filepath.Join(bin, "ran"))
+		return string(b)
+	}
+	linger := func(v string) { os.WriteFile(filepath.Join(bin, "linger"), []byte(v+"\n"), 0o644) }
+
+	// One command does it all: the files, and the service started (or
+	// restarted, so an upgraded spacecat is the one running).
+	linger("no")
 	out := s.ok("setup")
-	has(t, out, "systemctl --user enable --now spacecat-deliver")
+	me := s.me
+	if got, want := ran(), "systemctl --user daemon-reload\nsystemctl --user enable spacecat-deliver\nsystemctl --user restart spacecat-deliver\nloginctl show-user "+me+" -p Linger --value\n"; got != want {
+		t.Fatalf("setup ran:\n%s\nwant:\n%s", got, want)
+	}
+	// Without lingering the service stops at logout, and setup says so.
+	has(t, out, "started spacecat-deliver", "sudo loginctl enable-linger "+me, "logout")
+	linger("yes")
+	if out := s.ok("setup"); strings.Contains(out, "enable-linger") {
+		t.Fatalf("warned of lingering when the user lingers:\n%s", out)
+	}
+	ran()
+	// A user without a systemd of their own is told what failed and what to run.
+	os.WriteFile(filepath.Join(bin, "broken"), nil, 0o644)
+	has(t, s.fails("setup"), "Failed to connect to bus", "systemctl --user enable --now spacecat-deliver")
+	os.Remove(filepath.Join(bin, "broken"))
 	read := func(rel string) string {
 		t.Helper()
 		b, err := os.ReadFile(filepath.Join(home, rel))

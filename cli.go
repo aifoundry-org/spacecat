@@ -342,7 +342,7 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 		if err := need(parse(), 0, ""); err != nil {
 			return err
 		}
-		return setup(stdout)
+		return setup(ctx, stdout)
 
 	case "working":
 		title := fl.String("title", "", "title, when this opens a new page")

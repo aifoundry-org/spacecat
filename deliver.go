@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,10 +28,11 @@ import (
 //go:embed skill/*/SKILL.md
 var skills embed.FS
 
-// shelleyCmd runs the shelley command and returns what it printed.
-func shelleyCmd(ctx context.Context, shelley string, args ...string) ([]byte, error) {
+// run runs a command and returns what it printed, or what it said on
+// stderr when it failed.
+func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	var out, errb bytes.Buffer
-	cmd := exec.CommandContext(ctx, shelley, args...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		if msg := strings.TrimSpace(errb.String()); msg != "" {
@@ -59,7 +61,7 @@ func deliver(ctx context.Context, c *client.Client, shelley string, log io.Write
 			return err
 		}
 		for _, m := range got {
-			_, failure := shelleyCmd(ctx, shelley, "client", "chat", "-c", m.ConversationID, "-p", m.Text())
+			_, failure := run(ctx, shelley, "client", "chat", "-c", m.ConversationID, "-p", m.Text())
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -113,7 +115,7 @@ func turnEnded(ctx context.Context, c *client.Client, shelley string, event io.R
 // its last turn went: it ended, it broke off with an error, or it was cut
 // off (Shelley stopped).
 func settle(ctx context.Context, c *client.Client, shelley, conversation string) error {
-	out, err := shelleyCmd(ctx, shelley, "client", "read", "-full", conversation)
+	out, err := run(ctx, shelley, "client", "read", "-full", conversation)
 	if err != nil {
 		return err
 	}
@@ -167,8 +169,9 @@ WantedBy=default.target
 `
 
 // setup installs, for the user running it, what ties a stock Shelley to
-// spacecat. It never replaces a hook it did not write.
-func setup(out io.Writer) error {
+// spacecat, and starts the deliver service. It never replaces a hook it did
+// not write.
+func setup(ctx context.Context, out io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -212,6 +215,23 @@ func setup(out io.Writer) error {
 		}
 		fmt.Fprintln(out, "wrote", f.path)
 	}
-	fmt.Fprintln(out, "Now start bringing comments to conversations:\n  systemctl --user daemon-reload && systemctl --user enable --now spacecat-deliver")
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", "spacecat-deliver"}, {"restart", "spacecat-deliver"}} {
+		if _, err := run(ctx, "systemctl", append([]string{"--user"}, args...)...); err != nil {
+			return fmt.Errorf("systemctl --user %s: %v\nspacecat-deliver brings comments to conversations; start it yourself with\n  systemctl --user daemon-reload && systemctl --user enable --now spacecat-deliver", strings.Join(args, " "), err)
+		}
+	}
+	fmt.Fprintln(out, "started spacecat-deliver: comments that ask @shelley now reach their conversations")
+	// A user's services stop with their last session unless they linger.
+	me, err := user.Current()
+	if err != nil {
+		return err
+	}
+	linger, err := run(ctx, "loginctl", "show-user", me.Username, "-p", "Linger", "--value")
+	if err != nil {
+		return fmt.Errorf("loginctl show-user %s: %v", me.Username, err)
+	}
+	if strings.TrimSpace(string(linger)) != "yes" {
+		fmt.Fprintf(out, "But it stops at logout, when your last session ends. On a server or VM, keep it running:\n  sudo loginctl enable-linger %s\n", me.Username)
+	}
 	return nil
 }
