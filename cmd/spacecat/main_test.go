@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"os"
 	"os/user"
@@ -24,9 +25,16 @@ func TestServe(t *testing.T) {
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "s.sock")
 	ctx, cancel := context.WithCancel(context.Background())
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	svc, err := start(ctx, config{dir: filepath.Join(dir, "state"), socket: socket, baseURL: "http://share.test", dev: []string{"127.0.0.1:0=ann"}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Whoever reads the service's log learns the step each user takes.
+	if !strings.Contains(logged.String(), "each user of this machine runs `spacecat setup`") {
+		t.Fatalf("the log does not point to setup:\n%s", logged.String())
 	}
 	me, err := user.Current()
 	if err != nil {

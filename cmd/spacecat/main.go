@@ -66,6 +66,9 @@ func main() {
 	}
 }
 
+// setupHint is what each user does once the service runs.
+const setupHint = "then each user of this machine runs `spacecat setup` (so @shelley comments reach their Shelley) and `spacecat link` (to tie their browser to their account)"
+
 // service is a started daemon.
 type service struct {
 	dev  []string     // where each -dev door listens
@@ -108,6 +111,7 @@ func start(ctx context.Context, cfg config) (_ *service, err error) {
 	}
 	go func() { errc <- srv.ServeSocket(ln) }()
 	log.Printf("agents: %s", cfg.socket)
+	log.Print(setupHint)
 
 	svc := &service{}
 	for _, d := range cfg.dev {
@@ -193,7 +197,7 @@ func serveTailnet(ctx context.Context, dir string, srv *spacecat.Server, base *a
 				}
 			} else if st.AuthURL != lastURL {
 				lastURL = st.AuthURL
-				log.Printf("to put the share service on your tailnet, open %s", st.AuthURL)
+				log.Printf("to put the share service on your tailnet, open %s; %s", st.AuthURL, setupHint)
 			}
 		}
 		if st.BackendState == ipn.Running.String() && !listening {
