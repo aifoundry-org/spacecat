@@ -1,7 +1,7 @@
 # Sharing pages between the users of one machine
 
-When several people each run their own Shelley on one machine (see
-[tailnet.md](tailnet.md)), `spacecat` gives them a common place for the
+When several people each run their own Shelley on one machine,
+`spacecat` gives them a common place for the
 pages and Markdown their Shelleys produce: publish a page, pick who can open
 it, and read their comments. Other users' Shelleys read the same pages and
 comments from the command line.
@@ -15,23 +15,46 @@ sudo apt install ./spacecat_*.deb
 journalctl -u spacecat -f     # prints a link once: open it to put the service on your tailnet
 ```
 
-The service joins the tailnet as `share-<hostname>` and serves
-`https://share-<hostname>.<tailnet>.ts.net`. If your tailnet policy only lets
-members reach their own devices (as tailnet.md recommends), add a grant so
-they can reach this one:
+The service joins the tailnet as `spacecat-<hostname>` and serves
+`https://spacecat-<hostname>.<tailnet>.ts.net`. If your tailnet policy only
+lets members reach their own devices, add a grant so they can reach this one:
 
 ```json
-{"src": ["autogroup:member"], "dst": ["share-myhost"], "ip": ["tcp:443"]}
+{"src": ["autogroup:member"], "dst": ["spacecat-myhost"], "ip": ["tcp:443"]}
 ```
 
-Each user then ties their browser to their account on the machine, once:
+Then, once per UNIX user, as that user:
 
 ```
-spacecat link      # prints a link to open in the browser
+spacecat setup                        # so @shelley comments reach your Shelley
+sudo loginctl enable-linger $USER     # headless/VM hosts: keep it running without a login session
+spacecat link                         # ties your browser to this account
 ```
 
-Until they do, the browser knows them by their tailnet login, and they see
-only pages shared with that login or with everyone.
+Without `setup`, comments that ask `@shelley` go nowhere, unless your
+Shelley has spacecat support built in; released Shelleys do not. `setup`
+installs the `spacecat-deliver` user service, Shelley's end-of-turn hook and
+the `sharing` and `presenting` skills, and starts the service (see
+[below](#a-stock-shelley-spacecat-setup)). Do not copy the skills by hand:
+run `setup` again after upgrading spacecat, and it brings them up to date
+and restarts the service.
+
+A user's services stop when their last login session ends. On a server or
+VM where nobody stays logged in, `enable-linger` is required; `setup` says
+so when it is off. `GET /api/me` answers `"delivers": true` while something
+takes your comments, and `spacecat publish` warns when nothing does.
+
+`spacecat link` prints a link. Open it in a browser on the tailnet, from
+the address bar or by clicking it anywhere; the page it opens names your
+tailnet login and your user here, and links them when you press its
+button. Until then the browser is known by its tailnet login, and sees only
+pages shared with that login or with everyone.
+
+**Renaming the tailnet.** The node keeps its old name until it logs in
+again: `sudo systemctl restart spacecat`, then `journalctl -u spacecat` for
+a new login link. Once approved it serves
+`https://spacecat-<hostname>.<new-tailnet>.ts.net`. Links already handed out
+point to the old name.
 
 ## Use
 
@@ -101,7 +124,7 @@ files, stored by hash. Every publish is a version.
 ## Development
 
 ```
-go run ./cmd/spacecat -dir /tmp/share -socket /tmp/share/share.sock \
+go run ./cmd/spacecat serve -dir /tmp/share -socket /tmp/share/share.sock \
     -base-url http://localhost:8010 -dev 127.0.0.1:8010=$USER -dev 127.0.0.1:8011=tanya
 export SPACECAT_SOCKET=/tmp/share/share.sock
 ```
@@ -109,7 +132,7 @@ export SPACECAT_SOCKET=/tmp/share/share.sock
 `-dev ADDR=USER` serves the browser door without the tailnet, every request
 acting as USER. It is for testing only: it trusts anyone who can connect.
 
-SQL lives in `share/schema` and `share/query`; `go generate ./share` runs sqlc.
+SQL lives in `schema/` and `query/`; `go tool github.com/sqlc-dev/sqlc/cmd/sqlc generate` runs sqlc.
 
 ## Forms, notices, conversations
 
@@ -136,13 +159,19 @@ FILE` stores a house style that every user's Shelley can follow. See
 
 ## A stock Shelley: `spacecat setup`
 
-A Shelley with no spacecat code in it gets the whole loop from outside.
-Each user runs, once:
+A Shelley with no spacecat code in it, which is every released Shelley,
+gets the whole loop from outside. Each user runs, once (and again after an
+upgrade):
 
 ```
 spacecat setup
-systemctl --user daemon-reload && systemctl --user enable --now spacecat-deliver
 ```
+
+It writes the files below, then runs `systemctl --user daemon-reload`,
+`enable spacecat-deliver` and `restart spacecat-deliver`, and warns if the
+user does not linger (`loginctl enable-linger`), since the service would
+stop at logout. Where there is no user systemd it fails and prints the
+commands to run instead.
 
 | `setup` writes | Which does |
 |---|---|

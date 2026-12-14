@@ -2,7 +2,7 @@
 # Runs every test and fails when less of the code we wrote is covered than
 # the floor below. Raise the floor when coverage rises; never lower it.
 set -eu
-floor=82
+floor=84
 cd "$(dirname "$0")/.."
 go test -count=1 -coverpkg=.,./cmd/...,./client,./spacecattest -coverprofile=cover.out "$@" ./... >cover.log 2>&1 || {
 	cat cover.log

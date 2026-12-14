@@ -30,8 +30,23 @@ spacecat guide research             # research reports, and arguing a case from 
 ## Run it
 
 Install the `spacecat` deb from a release: it starts `spacecat serve` as a
-system service and prints a Tailscale login link in its log. To try it
-without a tailnet:
+system service and prints a Tailscale login link in its log
+(`journalctl -u spacecat -f`). Open it to put the node `spacecat-<hostname>`
+on your tailnet. Then, once per UNIX user, as that user:
+
+```
+spacecat setup                        # so @shelley comments reach your Shelley
+sudo loginctl enable-linger $USER     # headless/VM hosts: keep it running without a login session
+spacecat link                         # tie your browser to this account
+```
+
+Without `setup`, `@shelley` comments go nowhere unless your Shelley has
+spacecat support built in; released Shelleys do not. `setup` installs and
+starts the `spacecat-deliver` user service, Shelley's end-of-turn hook and
+the agent skills; do not copy the skills by hand. Details, access rules and
+renaming a tailnet: [`docs/sharing.md`](docs/sharing.md#install).
+
+To try it without a tailnet:
 
 ```
 go run ./cmd/spacecat serve -dir /tmp/sc -socket /tmp/sc.sock \
