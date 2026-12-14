@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"html/template"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -211,7 +212,8 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("GET /api/notices/push", s.handleNoticePush)
 	api("POST /api/notices/pushed", s.handleNoticePushed)
 	api("GET /c/{owner}/{slug}/{version}/{path...}", s.handleContent)
-	api("GET /link", s.handleLink)
+	api("GET /link", s.handleLinkPage)
+	api("POST /link", s.handleLink)
 
 	static, _ := fs.Sub(webFS, "web")
 	files := http.StripPrefix("/static/", http.FileServerFS(static))
@@ -239,8 +241,12 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 			// Shared pages run scripts in a sandboxed frame served from this
 			// host. Nothing they send may act as the person looking at them:
 			// their requests are cross-site, and are refused here.
+			// Only following a link to /link, at the top of a tab, may come
+			// from elsewhere: it shows a page that asks, and links nothing.
 			site := r.Header.Get("Sec-Fetch-Site")
-			if site != "same-origin" && site != "none" {
+			followed := r.Method == "GET" && r.URL.Path == "/link" &&
+				r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
+			if site != "same-origin" && site != "none" && !followed {
 				slog.Warn("cross-site request refused", "method", r.Method, "path", r.URL.Path, "sec-fetch-site", site, "user-agent", r.UserAgent())
 				writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
 				return
@@ -999,14 +1005,52 @@ func (s *Server) handleMintLink(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+var linkPage = template.Must(template.New("link").Parse(`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Link your browser · spacecat</title><link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="/static/app.css"></head>
+<body class="link-page"><main>
+<h1>Link this browser to @{{.User}}?</h1>
+<p>You are signed in to the tailnet as <b>{{.Login}}</b>. Linking makes this
+browser <b>@{{.User}}</b> on this machine: it sees and comments on pages as @{{.User}}.</p>
+<p>Link only if you ran <code>spacecat link</code> yourself, as @{{.User}}.</p>
+<form method="post" action="/link"><input type="hidden" name="code" value="{{.Code}}">
+<button type="submit" class="btn primary">Link to @{{.User}}</button></form>
+</main></body></html>
+`))
+
+// handleLinkPage is where the link `spacecat link` prints lands: it asks
+// before linking, because the link may have been followed from anywhere.
+func (s *Server) handleLinkPage(w http.ResponseWriter, r *http.Request) error {
+	v := viewerOf(r)
+	if v.Login == "" {
+		return errf(400, "bad_request", "Open this link in a browser on the tailnet.")
+	}
+	code := r.URL.Query().Get("code")
+	name, err := s.store.q.PeekLinkCode(r.Context(), code)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errLinkGone
+	}
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; form-action 'self'; frame-ancestors 'none'")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	return linkPage.Execute(w, map[string]string{"User": name, "Login": v.Login, "Code": code})
+}
+
+var errLinkGone = errf(404, "not_found", "This link was used already or has expired. Run `spacecat link` again.")
+
+// handleLink is the link page's button: it ties the browser's tailnet
+// login to the UNIX user that minted the code.
 func (s *Server) handleLink(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
 	if v.Login == "" {
 		return errf(400, "bad_request", "Open this link in a browser on the tailnet.")
 	}
-	name, err := s.store.q.TakeLinkCode(r.Context(), r.URL.Query().Get("code"))
+	name, err := s.store.q.TakeLinkCode(r.Context(), r.FormValue("code"))
 	if errors.Is(err, sql.ErrNoRows) {
-		return errf(404, "not_found", "This link was used already or has expired. Run `spacecat link` again.")
+		return errLinkGone
 	}
 	if err != nil {
 		return err

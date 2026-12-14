@@ -41,6 +41,17 @@ func (w *statusWriter) Flush()               { w.ResponseWriter.(http.Flusher).F
 
 func openTab(t *testing.T, w *world, as string) *tab {
 	t.Helper()
+	return openTabWith(t, w, func(*http.Request) (Viewer, error) { return Viewer{Name: as}, nil })
+}
+
+// openTailnetTab is a tab signed in to the tailnet as login, linked or not.
+func openTailnetTab(t *testing.T, w *world, login string) *tab {
+	t.Helper()
+	return openTabWith(t, w, func(r *http.Request) (Viewer, error) { return w.srv.Resolve(r.Context(), login) })
+}
+
+func openTabWith(t *testing.T, w *world, identify func(*http.Request) (Viewer, error)) *tab {
+	t.Helper()
 	path := browserPath()
 	if path == "" {
 		if os.Getenv("CI") != "" {
@@ -49,7 +60,7 @@ func openTab(t *testing.T, w *world, as string) *tab {
 		t.Skip("no browser: set SPACECAT_BROWSER to run the viewer tests")
 	}
 	b := &tab{world: w}
-	h := w.srv.Handler(true, func(*http.Request) (Viewer, error) { return Viewer{Name: as}, nil })
+	h := w.srv.Handler(true, identify)
 	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rec := &statusWriter{ResponseWriter: rw, status: 200}
 		h.ServeHTTP(rec, r)
@@ -190,6 +201,36 @@ func TestViewerDashboard(t *testing.T) {
 	}
 	b.clickText(".item .t", "The plan")
 	b.until(`location.pathname === "/@ann/plan"`)
+}
+
+// The link `spacecat link` prints works when clicked on another site, a
+// Shelley chat for instance: it asks, names both sides, and links on the
+// person's click.
+func TestViewerLinksFromAnotherSite(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", Files: onePage(block("x"))})
+	b := openTailnetTab(t, w, "ann@example.com")
+	var out struct{ URL string }
+	w.call("ann", "POST", "/api/link", nil, &out)
+	link := b.url + strings.TrimPrefix(out.URL, "https://share.test")
+	chat := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(rw, `<!doctype html><p>Open <a id="go" href="%s">this link</a></p>`, link)
+	}))
+	t.Cleanup(chat.Close)
+	// Another host name is another site.
+	b.do(chromedp.Navigate(strings.Replace(chat.URL, "127.0.0.1", "localhost", 1)))
+	b.click("#go")
+	b.sees("Link this browser to @ann?")
+	b.sees("ann@example.com")
+	if got := b.requests("GET /link cross-site 200"); len(got) != 1 {
+		t.Fatalf("the link was not followed from another site: %v", b.requests("/link"))
+	}
+	b.click("button[type=submit]")
+	b.sees("You are @ann")
+	b.sees("The plan")
+	if got := b.requests("POST /link same-origin 303"); len(got) != 1 {
+		t.Fatalf("linking: %v", b.requests("/link"))
+	}
 }
 
 func TestViewerComments(t *testing.T) {

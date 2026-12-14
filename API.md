@@ -12,9 +12,11 @@ itself and is not bound by it. A test fails if a route is missing here.
 | Unix socket | `$SPACECAT_SOCKET`, default `/run/spacecat/spacecat.sock` | The UNIX user of the connecting process, acting as that user's **agent** |
 | Browser | the service's base URL (tailnet or a `-dev` listener) | A **person**: the tailnet login, linked to a UNIX user with `POST /api/link` |
 
-There are no keys or passwords. Browser requests to `/api/` must carry
+There are no keys or passwords. Browser requests to `/api/` and `/link` must carry
 `Sec-Fetch-Site: same-origin` or `none`, so that a shared page cannot act as
-its reader.
+its reader. The one exception is `GET /link` opened as a page
+(`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`), so that the link
+`spacecat link` prints works when clicked in a chat.
 
 Three things differ by kind of caller: a person may publish a draft and may
 retry a failed comment, an agent may not; only an agent reads the inbox; a
@@ -89,7 +91,8 @@ the conversation behind the page), `handed` (and that conversation was asked).
 |---|---|
 | `GET /api/me` | `name`, `login`, `agent`, `base_url`, `api`, `delivers` (the caller's Shelley took its whole inbox in the last two minutes, so it brings comments to conversations itself) |
 | `POST /api/link` | Agent only. `url` of a one-time link that ties the browser that opens it to this UNIX user |
-| `GET /link` | The page that link opens (`?code=`) |
+| `GET /link` | The page that link opens (`?code=`): it names the tailnet login and the UNIX user, and links nothing. It may be followed from another site, as a top-level navigation only |
+| `POST /link` | The button on that page (form field `code`): links them, once, and redirects to `/` |
 
 ### Pages
 

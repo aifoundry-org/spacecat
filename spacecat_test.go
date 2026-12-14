@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -275,11 +276,41 @@ func TestLinkTailnetLogin(t *testing.T) {
 	var out struct{ URL string }
 	w.call("ann", "POST", "/api/link", nil, &out)
 	path := strings.TrimPrefix(out.URL, "https://share.test")
-	if res := w.do(v, true, same, "GET", path, nil, nil); res.StatusCode != http.StatusSeeOther {
+
+	// Opening the link, from the address bar or a link on another site,
+	// only asks: it names both sides and links nothing yet.
+	clicked := map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+	for _, hdr := range []map[string]string{same, clicked} {
+		res := w.do(v, true, hdr, "GET", path, nil, nil)
+		body, _ := io.ReadAll(res.Body)
+		if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Fatalf("link page: %d %q", res.StatusCode, res.Header.Get("Content-Security-Policy"))
+		}
+		has(t, string(body), "ann@example.com", "@ann", `method="post"`)
+	}
+	if v, _ := w.srv.Resolve(ctx, "ann@example.com"); v.Name != "ann@example.com" {
+		t.Fatalf("opening the link linked: %+v", v)
+	}
+	// Anything else from another site is refused: a frame, a fetch, a post.
+	for _, hdr := range []map[string]string{
+		{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"},
+		{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"},
+	} {
+		if res := w.do(v, true, hdr, "GET", path, nil, nil); res.StatusCode != 403 {
+			t.Fatalf("GET %v: %d", hdr, res.StatusCode)
+		}
+	}
+	if res := w.do(v, true, clicked, "POST", path, nil, nil); res.StatusCode != 403 {
+		t.Fatalf("a cross-site post linked: %d", res.StatusCode)
+	}
+	// The page's own button links, once.
+	if res := w.do(v, true, map[string]string{"Sec-Fetch-Site": "same-origin"}, "POST", path, nil, nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("link: %d", res.StatusCode)
 	}
-	if res := w.do(v, true, same, "GET", path, nil, nil); res.StatusCode != 404 {
-		t.Fatalf("code reused: %d", res.StatusCode)
+	for _, m := range []string{"GET", "POST"} {
+		if res := w.do(v, true, same, m, path, nil, nil); res.StatusCode != 404 {
+			t.Fatalf("code reused by %s: %d", m, res.StatusCode)
+		}
 	}
 	if v, _ = w.srv.Resolve(ctx, "ann@example.com"); v.Name != "ann" {
 		t.Fatalf("linked: %+v", v)

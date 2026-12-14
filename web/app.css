@@ -194,3 +194,8 @@ a.btn{text-decoration:none;color:inherit}
 .pop .kind{display:flex;gap:8px;align-items:baseline;margin:6px 0;font-size:13px}
 .pop textarea.input,.pop .kind~input.input{width:100%;margin-top:8px}
 .pop .row.end{justify-content:flex-end;margin-top:10px}
+
+/* the page `spacecat link` opens */
+.link-page main{max-width:34rem;margin:12vh auto;padding:28px 32px;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+.link-page h1{font-size:22px;margin:0 0 12px}
+.link-page code{background:var(--soft);padding:1px 5px;border-radius:5px}

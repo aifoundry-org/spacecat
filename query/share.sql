@@ -7,6 +7,9 @@ INSERT INTO migrations (name) VALUES (?);
 -- name: CreateLinkCode :exec
 INSERT INTO link_codes (code, username, expires_at) VALUES (?, ?, ?);
 
+-- name: PeekLinkCode :one
+SELECT username FROM link_codes WHERE code = ? AND expires_at > CURRENT_TIMESTAMP;
+
 -- name: TakeLinkCode :one
 DELETE FROM link_codes WHERE code = ? AND expires_at > CURRENT_TIMESTAMP RETURNING username;
 

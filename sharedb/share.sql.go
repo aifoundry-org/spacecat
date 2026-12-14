@@ -1177,6 +1177,17 @@ func (q *Queries) MarkThreadAnswered(ctx context.Context, thread int64) error {
 	return err
 }
 
+const peekLinkCode = `-- name: PeekLinkCode :one
+SELECT username FROM link_codes WHERE code = ? AND expires_at > CURRENT_TIMESTAMP
+`
+
+func (q *Queries) PeekLinkCode(ctx context.Context, code string) (string, error) {
+	row := q.db.QueryRowContext(ctx, peekLinkCode, code)
+	var username string
+	err := row.Scan(&username)
+	return username, err
+}
+
 const recordMigration = `-- name: RecordMigration :exec
 INSERT INTO migrations (name) VALUES (?)
 `
