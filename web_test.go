@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -78,6 +79,7 @@ func openTabWith(t *testing.T, w *world, identify func(*http.Request) (Viewer, e
 	ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
 	t.Cleanup(cancel)
 	b.ctx = ctx
+	b.do(emulation.SetFocusEmulationEnabled(true))
 	return b
 }
 
@@ -120,9 +122,15 @@ func (b *tab) sees(text string) {
 	b.until(`document.body.innerText.includes(` + strconv.Quote(text) + `)`)
 }
 
+// click scrolls to what sel finds and presses its middle, where it is now:
+// the viewer may draw it anew between finding and pressing.
 func (b *tab) click(sel string) {
 	b.t.Helper()
-	b.do(chromedp.WaitVisible(sel, chromedp.ByQuery), chromedp.Click(sel, chromedp.ByQuery))
+	q := `document.querySelector(` + strconv.Quote(sel) + `)`
+	b.until(`!!` + q + ` && ` + q + `.checkVisibility()`)
+	var at []float64
+	b.do(chromedp.Evaluate(`(() => { const e = `+q+`; e.scrollIntoView({ block: "nearest", behavior: "instant" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`, &at))
+	b.do(chromedp.MouseClickXY(at[0], at[1]))
 }
 
 func (b *tab) clickText(tag, text string) {
@@ -138,11 +146,23 @@ func (b *tab) typeIn(sel, text string) {
 }
 
 // inFrame clicks a point of the shared page, measured from its top left.
-func (b *tab) inFrame(x, y float64) {
+// Chrome runs the page in a process of its own, and until it can route
+// pointer events there they land on the frame's element in the viewer
+// instead: such a click missed the page and is made again.
+func (b *tab) inFrame(x, y float64, opts ...chromedp.MouseOption) {
 	b.t.Helper()
 	var at []float64
 	b.do(chromedp.Evaluate(`(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top]; })()`, &at))
-	b.do(chromedp.MouseClickXY(at[0]+x, at[1]+y))
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+		var missed bool
+		b.do(chromedp.Evaluate(`if (!window.watchingFrame) { watchingFrame = true; addEventListener("mousedown", (e) => { if (e.target.tagName === "IFRAME") missedFrame = true; }, true); } missedFrame = false`, nil),
+			chromedp.MouseClickXY(at[0]+x, at[1]+y, opts...),
+			chromedp.Evaluate(`missedFrame`, &missed))
+		if !missed {
+			return
+		}
+	}
+	b.t.Fatal("clicks never reached the page's frame")
 }
 
 // enter presses Enter in whatever has the focus.
@@ -550,12 +570,10 @@ func TestViewerQuotesSelection(t *testing.T) {
 	b := openTab(t, w, "ann")
 	b.open("/@ann/plan")
 	b.framed()
-	var at []float64
-	b.do(chromedp.Evaluate(`(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return [r.left, r.top]; })()`, &at))
 	// Double click selects the word under the pointer.
-	b.do(chromedp.MouseClickXY(at[0]+60, at[1]+55, chromedp.ClickCount(2)))
+	b.inFrame(60, 55, chromedp.ClickCount(2))
 	b.until(`document.querySelector("iframe").hasAttribute("data-selection")`)
-	b.do(chromedp.MouseClickXY(at[0]+55, at[1]+86))
+	b.inFrame(55, 86)
 	b.typeIn(`.pin-composer textarea`, "Who ships?\r")
 	b.sees("Who ships?")
 	var threads []commentJSON
