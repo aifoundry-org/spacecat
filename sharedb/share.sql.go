@@ -1144,17 +1144,19 @@ func (q *Queries) MarkNoticePushed(ctx context.Context, arg MarkNoticePushedPara
 
 const markNoticesSeen = `-- name: MarkNoticesSeen :exec
 UPDATE notices SET seen = TRUE
-WHERE recipient IN (/*SLICE:principals*/?) AND (artifact_id = ?2 OR ?2 = 0)
+WHERE (artifact_id = ?1 OR ?1 = 0) AND recipient IN (/*SLICE:principals*/?)
 `
 
 type MarkNoticesSeenParams struct {
-	Principals []string `json:"principals"`
 	ArtifactID int64    `json:"artifact_id"`
+	Principals []string `json:"principals"`
 }
 
+// The page comes first: sqlc numbers it ?1, which the slice's expansion cannot shift.
 func (q *Queries) MarkNoticesSeen(ctx context.Context, arg MarkNoticesSeenParams) error {
 	query := markNoticesSeen
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ArtifactID)
 	if len(arg.Principals) > 0 {
 		for _, v := range arg.Principals {
 			queryParams = append(queryParams, v)
@@ -1163,7 +1165,6 @@ func (q *Queries) MarkNoticesSeen(ctx context.Context, arg MarkNoticesSeenParams
 	} else {
 		query = strings.Replace(query, "/*SLICE:principals*/?", "NULL", 1)
 	}
-	queryParams = append(queryParams, arg.ArtifactID)
 	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }

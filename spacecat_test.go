@@ -519,6 +519,34 @@ func TestRecordsAndNotices(t *testing.T) {
 	}
 }
 
+// A browser linked to a machine account acts as two principals; marking its
+// notices read works for it as for anyone.
+func TestLinkedBrowserMarksNoticesRead(t *testing.T) {
+	w := newWorld(t)
+	linked := Viewer{Name: "ann", Login: "ann@example.com"}
+	unseen := func() int {
+		var ns []client.Notice
+		w.do(linked, false, nil, "GET", "/api/notices", nil, &ns)
+		return len(ns)
+	}
+	for _, slug := range []string{"a", "b"} {
+		w.publish("ann", publishRequest{Slug: slug, Files: onePage("<p>x</p>")})
+		w.call("ann", "PUT", "/api/a/ann/"+slug+"/grants", map[string]string{"principal": "bob", "role": "view"}, nil)
+		w.call("bob", "POST", "/api/a/ann/"+slug+"/comments", map[string]any{"body": "hi"}, nil)
+	}
+	if n := unseen(); n != 2 {
+		t.Fatalf("unseen = %d, want 2", n)
+	}
+	w.do(linked, false, nil, "POST", "/api/a/ann/a/seen", nil, nil)
+	if n := unseen(); n != 1 {
+		t.Fatalf("after opening one page, unseen = %d, want 1", n)
+	}
+	w.do(linked, false, nil, "POST", "/api/notices/seen", nil, nil)
+	if n := unseen(); n != 0 {
+		t.Fatalf("after mark all read, unseen = %d, want 0", n)
+	}
+}
+
 func TestAnsweredAndNamedPeople(t *testing.T) {
 	w := newWorld(t)
 	w.publish("ann", publishRequest{Slug: "doc", ConversationID: "c1", Files: onePage("<p>one</p>")})
