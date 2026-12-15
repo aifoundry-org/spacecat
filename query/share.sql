@@ -173,7 +173,8 @@ UPDATE notices SET pushed = TRUE WHERE id = ? AND recipient = ?;
 
 -- name: MarkNoticesSeen :exec
 UPDATE notices SET seen = TRUE
-WHERE recipient IN (sqlc.slice(principals)) AND (artifact_id = sqlc.arg(artifact_id) OR sqlc.arg(artifact_id) = 0);
+-- The page comes first: sqlc numbers it ?1, which the slice's expansion cannot shift.
+WHERE (artifact_id = sqlc.arg(artifact_id) OR sqlc.arg(artifact_id) = 0) AND recipient IN (sqlc.slice(principals));
 
 -- name: ThreadAuthors :many
 SELECT DISTINCT author FROM comments WHERE id = sqlc.arg(thread) OR parent_id = sqlc.arg(thread);
