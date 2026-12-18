@@ -742,3 +742,82 @@ func TestKitFlowAndStudies(t *testing.T) {
 	b.open("/c/@ann/study/1/")
 	b.until(`document.documentElement.dataset.kitReady === "1" && Kit.hosts[0].items.length === 16`)
 }
+
+// A link in a page goes where its reader expects: another site opens in a
+// new tab, which is not sandboxed and has no way back to the viewer; an
+// anchor scrolls the page; another shared page opens in the viewer's tab.
+// None of them replaces the page in its frame, as another site that refuses
+// to be framed (GitHub) would then show only "This content is blocked".
+func TestViewerFollowsLinks(t *testing.T) {
+	w := newWorld(t)
+	opened := make(chan string, 10)
+	var mu sync.Mutex
+	var loads []string
+	site := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/seen" {
+			opened <- r.URL.RawQuery
+			return
+		}
+		mu.Lock()
+		loads = append(loads, fmt.Sprintf("%s dest=%s referer=%q", r.URL.Path, r.Header.Get("Sec-Fetch-Dest"), r.Header.Get("Referer")))
+		mu.Unlock()
+		rw.Header().Set("X-Frame-Options", "DENY")
+		fmt.Fprint(rw, `<!doctype html><title>Elsewhere</title><script>fetch("/seen?" + new URLSearchParams({ path: location.pathname, origin, opener: String(window.opener) }))</script>`)
+	}))
+	t.Cleanup(site.Close)
+	links := `<style>body{margin:0} a{position:fixed;left:0;width:300px;height:50px;font:20px sans-serif} #far{margin-top:3000px}</style>
+<a style="top:0" href="` + site.URL + `/plain">plain</a>
+<a style="top:60px" href="` + site.URL + `/blank" target="_blank">blank</a>
+<a style="top:120px" href="#far">far</a>
+<a style="top:180px" href="/@ann/other">other</a>
+<h2 id="far">Far</h2>
+<script>parent.postMessage({ shelleyShare: true, type: "open", url: "` + site.URL + `/unasked" }, location.origin)</script>`
+	w.publish("ann", publishRequest{Slug: "links", Title: "Links", Files: onePage(links)})
+	w.publish("ann", publishRequest{Slug: "notes", Title: "Notes", Files: map[string][]byte{"index.md": []byte(
+		"<style>a{position:fixed;top:0;left:0;width:300px;height:50px}</style>\n\n# Notes\n\n[source](" + site.URL + "/md)\n")}})
+	w.publish("ann", publishRequest{Slug: "other", Title: "The other page", Files: onePage(block("Over here."))})
+
+	b := openTab(t, w, "ann")
+	follows := func(x, y float64, path string, opts ...chromedp.MouseOption) {
+		t.Helper()
+		b.inFrame(x, y, opts...)
+		select {
+		case got := <-opened:
+			if want := "path=" + strings.ReplaceAll(path, "/", "%2F") + "&origin=" + strings.ReplaceAll(strings.ReplaceAll(site.URL, ":", "%3A"), "/", "%2F") + "&opener=null"; got != want {
+				t.Fatalf("the link opened a tab that is sandboxed or has an opener: %s", got)
+			}
+		case <-time.After(20 * time.Second):
+			mu.Lock()
+			defer mu.Unlock()
+			t.Fatalf("%s never opened in a tab of its own; the site was asked for: %v", path, loads)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if last := loads[len(loads)-1]; last != path+` dest=document referer=""` {
+			t.Fatalf("%s was loaded as %s", path, last)
+		}
+	}
+	b.open("/@ann/links")
+	b.framed()
+	// Unasked, the page opens nothing.
+	b.sees("A page can open a link only when its reader clicks it.")
+	follows(100, 25, "/plain")
+	follows(100, 25, "/plain", chromedp.Button("middle"))
+	follows(100, 85, "/blank")
+	// The page is still there: its anchors scroll it, and the address follows.
+	b.inFrame(100, 145)
+	b.until(`location.pathname === "/@ann/links" && location.hash === "#far"`)
+	b.inFrame(100, 205)
+	b.until(`location.pathname === "/@ann/other"`)
+	b.framed()
+	b.open("/@ann/notes")
+	b.framed()
+	follows(100, 25, "/md")
+	mu.Lock()
+	defer mu.Unlock()
+	for _, l := range loads {
+		if !strings.Contains(l, "dest=document") {
+			t.Fatalf("the frame tried to show another site: %v", loads)
+		}
+	}
+}

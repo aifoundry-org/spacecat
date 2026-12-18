@@ -252,9 +252,20 @@ window.addEventListener("message", (e) => {
   if (m.type === "call") {
     pageCall(m).then((value) => toFrame({ type: "reply", id: m.id, ok: true, value }), (err) => toFrame({ type: "reply", id: m.id, ok: false, error: err.message }));
   }
+  if (m.type === "open") follow(m);
   // The page keeps its view in its hash; mirror it so a copied link opens the same view.
   if (m.type === "hash" && /^(#.*)?$/.test(m.hash)) history.replaceState(null, "", location.pathname + location.search + m.hash);
 });
+
+// A link the reader clicked in the page: another shared page opens in this
+// tab, another site in a new one that has no way back to the viewer.
+function follow(m) {
+  if (!navigator.userActivation.isActive) return toast("A page can open a link only when its reader clicks it.");
+  const url = new URL(m.url);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return;
+  if (url.origin === location.origin && !m.tab) location.assign(url);
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
 
 function setPin(on) { S.pin = on; render(); }
 

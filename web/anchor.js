@@ -202,6 +202,20 @@
       el.classList.remove("share-flash"); void el.offsetWidth; el.classList.add("share-flash");
     }
   });
+  // A link out of the page goes through the viewer: the frame may show
+  // only this service, and a tab the page opened would stay sandboxed.
+  // Links within the page (its anchors, its other files) stay in the frame.
+  const own = location.pathname.split("/").slice(0, 4).join("/") + "/"; // /c/@owner/slug/
+  const follow = (e) => {
+    const a = e.target.closest && e.target.closest("a[href],area[href]");
+    if (e.defaultPrevented || e.button > 1 || !a || a.hasAttribute("download")) return;
+    const url = new URL(a.getAttribute("href"), document.baseURI);
+    if (!/^https?:$/.test(url.protocol) || (url.origin === location.origin && url.pathname.startsWith(own))) return;
+    e.preventDefault();
+    send({ type: "open", url: url.href, tab: e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey });
+  };
+  window.addEventListener("click", follow);
+  window.addEventListener("auxclick", follow);
   window.addEventListener("hashchange", () => send({ type: "hash", hash: location.hash }));
   // A page that changes its address without a jump (the explorer kit) says so.
   document.addEventListener("share:hash", () => send({ type: "hash", hash: location.hash }));
