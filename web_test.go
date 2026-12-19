@@ -762,7 +762,7 @@ func TestViewerFollowsLinks(t *testing.T) {
 		loads = append(loads, fmt.Sprintf("%s dest=%s referer=%q", r.URL.Path, r.Header.Get("Sec-Fetch-Dest"), r.Header.Get("Referer")))
 		mu.Unlock()
 		rw.Header().Set("X-Frame-Options", "DENY")
-		fmt.Fprint(rw, `<!doctype html><title>Elsewhere</title><script>fetch("/seen?" + new URLSearchParams({ path: location.pathname, origin, opener: String(window.opener) }))</script>`)
+		fmt.Fprint(rw, `<!doctype html><title>Elsewhere</title><link rel="icon" href="data:,"><script>fetch("/seen?" + new URLSearchParams({ path: location.pathname, origin, opener: String(window.opener) }))</script>`)
 	}))
 	t.Cleanup(site.Close)
 	links := `<style>body{margin:0} a{position:fixed;left:0;width:300px;height:50px;font:20px sans-serif} #far{margin-top:3000px}</style>
