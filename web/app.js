@@ -530,7 +530,8 @@ function mentions(box) {
     const r = box.getBoundingClientRect();
     mentionList = h("div", { class: "pop menu mentions", role: "listbox", "aria-label": "Mention" },
       shown.map((c, i) => h("button", { role: "option", "aria-selected": String(i === pick), class: i === pick ? "on" : "",
-        onmousedown: (e) => { e.preventDefault(); choose(c); } },
+        // Not a press outside the popover the box may be in: keep it open.
+        onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); choose(c); } },
       c.agent ? h("span", { class: "avatar shell" }, "🐚") : avatar(c.name), h("b", null, "@" + c.name), h("span", { class: "sub" }, c.note))));
     document.body.append(mentionList);
     const hgt = mentionList.offsetHeight;
