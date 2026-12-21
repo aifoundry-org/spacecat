@@ -17,6 +17,7 @@ spacecat grant report @tanya
 spacecat comments report
 spacecat guide                      # how to make a page worth sharing
 spacecat guide research             # research reports, and arguing a case from one
+spacecat pdf report/ -o report.pdf  # one PDF, for readers who want a document
 ```
 
 - **Pages** are HTML or Markdown, one git repository each, a commit per
