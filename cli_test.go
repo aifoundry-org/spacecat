@@ -524,3 +524,57 @@ func TestCLICheck(t *testing.T) {
 	}
 	has(t, out, "undefinedFunction", "scrolls sideways", `#nowhere`, "gone.png", "under 12 px", `needs a <table>`, "20 rows")
 }
+
+// `spacecat pdf` needs no service either: it prints a page or a site to one
+// PDF for a reader who wants a document, and says what did not survive.
+func TestCLIPDF(t *testing.T) {
+	if browserPath() == "" {
+		t.Skip("no browser")
+	}
+	c := client.Dial(filepath.Join(t.TempDir(), "none.sock"))
+	run := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := Run(context.Background(), c, args, nil, &out, &out)
+		return out.String(), err
+	}
+	if _, err := run("pdf"); err == nil || !strings.Contains(err.Error(), "usage: spacecat pdf") {
+		t.Fatal(err)
+	}
+	site := t.TempDir()
+	wide := "<tr>" + strings.Repeat("<td>a-rather-long-cell", 30) + "</tr>"
+	for name, body := range map[string]string{
+		"head.html": `<title>Field notes</title>`,
+		"notes.txt": "notes",
+		"pages/01-intro.html": `<h1>Intro</h1><p>See <a href="#/parts/list">the list</a>, <a href="https://notes.tail1234.ts.net/x">the teardown</a>,
+<a href="notes.txt">the notes</a> and <a href="#nowhere">nothing</a>.</p><table>` + wide + `</table>`,
+		"pages/02-parts/01-list.html": `<h1>List</h1><p><a href="#parts--bolt">The bolt</a>.</p>
+<div data-kit="gallery" id="parts"><table><thead><tr><th>Name<th>Kind</tr></thead><tbody><tr><td>Bolt<td>steel</tr><tr><td>Nut<td>brass</tr></tbody></table></div>`,
+	} {
+		os.MkdirAll(filepath.Dir(filepath.Join(site, name)), 0o755)
+		os.WriteFile(filepath.Join(site, name), []byte(body), 0o644)
+	}
+	pdf := filepath.Join(t.TempDir(), "notes.pdf")
+	out, err := run("pdf", site, "-o", pdf)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	// A contents page, then each section on pages of its own.
+	has(t, out, "Wrote "+pdf+": 3 pages", "2 sections", "explorers printed as their tables: 1",
+		"shrunk to", "notes.tail1234.ts.net", "notes.txt", "#nowhere")
+	data, err := os.ReadFile(pdf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Links between sections and to an explorer's rows land in the document;
+	// the reader's bookmarks are the headings.
+	has(t, string(data), "%PDF-", "s-parts-list", "parts--bolt", "/Outlines")
+
+	// Without -o the PDF is named after the page, in the current directory.
+	page := filepath.Join(t.TempDir(), "memo.html")
+	os.WriteFile(page, []byte(`<!doctype html><title>Memo</title><h1>Memo</h1><p>One page.</p>`), 0o644)
+	t.Chdir(t.TempDir())
+	if out, err = run("pdf", page); err != nil {
+		t.Fatal(err, out)
+	}
+	has(t, out, "Wrote memo.pdf: 1 page,", "0 links")
+}

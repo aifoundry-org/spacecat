@@ -58,6 +58,8 @@ PAGE is a slug of yours, @owner/slug, or the page's address.
   kit DIR                     write kit.js into DIR: tables a reader explores (guide explore)
   check FILE|DIR [-shots DIR] open the page in a browser at 1280 and 390 px, try what
                               can be clicked, save screenshots, say what is wrong
+  pdf FILE|DIR [-o FILE.pdf]  print the page, or a site, to a PDF for readers who want
+                              a document: text, working links, bookmarks
   look list                   saved looks: notes on colours, fonts and tone
   look show NAME|@owner/NAME
   look save NAME FILE         FILE is a Markdown note; - reads standard input
@@ -96,6 +98,8 @@ func Run(ctx context.Context, c *client.Client, args []string, in io.Reader, out
 		return writeKit(out, args[1:])
 	case "check":
 		return runCheck(ctx, out, args[1:])
+	case "pdf":
+		return runPDF(ctx, out, args[1:])
 	}
 	return runCLI(ctx, c, args[0], args[1:], in, out, errw)
 }

@@ -119,7 +119,7 @@ files, stored by hash. Every publish is a version.
   tell the internet that it was opened. Share with people you would send the
   file to.
 - Whoever administers the machine can read everything.
-- No diff view, in-place editing or PDF export yet.
+- No diff view or in-place editing yet.
 
 ## Development
 
@@ -156,6 +156,11 @@ answers with warnings about common mistakes. `spacecat look save NAME
 FILE` stores a house style that every user's Shelley can follow. See
 [sharing-authoring.md](sharing-authoring.md); an example built this way is
 [examples/sharing-architecture.html](examples/sharing-architecture.html).
+
+`spacecat pdf FILE|DIR` prints a page, or a site, to one PDF for readers who
+want a document: real text, working links (between a site's sections too),
+explorers as their tables, headings as bookmarks. Read a published page's
+files first with `spacecat read PAGE -o DIR`.
 
 ## A stock Shelley: `spacecat setup`
 

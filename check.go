@@ -166,18 +166,16 @@ func runCheck(ctx context.Context, out io.Writer, args []string) error {
 	if src == "" {
 		return fmt.Errorf("usage: spacecat check FILE|DIR [-shots DIR]")
 	}
-	browser := browserPath()
-	if browser == "" {
-		return errors.New("no browser to check with: install Chrome or set SPACECAT_BROWSER")
-	}
-	files, err := readPage(src)
+	bctx, cancel, err := browse(ctx, "check")
 	if err != nil {
 		return err
 	}
-	first := entry(slices.Collect(maps.Keys(files)))
-	if !strings.HasSuffix(first, ".html") {
-		return fmt.Errorf("check looks at HTML pages; %s opens with %q", src, first)
+	defer cancel()
+	addr, stop, err := servePage("check", src)
+	if err != nil {
+		return err
 	}
+	defer stop()
 	if shots == "" {
 		if shots, err = os.MkdirTemp("", "spacecat-check-"); err != nil {
 			return err
@@ -185,33 +183,6 @@ func runCheck(ctx context.Context, out io.Writer, args []string) error {
 	} else if err := os.MkdirAll(shots, 0o755); err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return err
-	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimPrefix(r.URL.Path, "/")
-		if name == "" {
-			name = first
-		}
-		data, ok := files[name]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
-		w.Write(data)
-	})}
-	go srv.Serve(ln)
-	defer srv.Close()
-
-	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(browser), chromedp.NoSandbox)
-	actx, cancel := chromedp.NewExecAllocator(ctx, opts...)
-	defer cancel()
-	bctx, cancel := chromedp.NewContext(actx)
-	defer cancel()
-	bctx, cancel = context.WithTimeout(bctx, 2*time.Minute)
-	defer cancel()
 
 	if err := chromedp.Run(bctx, chromedp.ActionFunc(func(ctx context.Context) error {
 		_, err := cdpage.AddScriptToEvaluateOnNewDocument(checkEarly).Do(ctx)
@@ -229,7 +200,7 @@ func runCheck(ctx context.Context, out io.Writer, args []string) error {
 		}
 		err := chromedp.Run(bctx,
 			emulate,
-			chromedp.Navigate("http://"+ln.Addr().String()+"/"),
+			chromedp.Navigate(addr),
 			chromedp.Evaluate(checkProbe, &res, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 			chromedp.FullScreenshot(&shot, 100),
 		)
@@ -266,6 +237,51 @@ func runCheck(ctx context.Context, out io.Writer, args []string) error {
 		return fmt.Errorf("%d to fix before publishing", bad)
 	}
 	return nil
+}
+
+// servePage serves a page's files as a publish would, on a port of its own,
+// and returns its address.
+func servePage(cmd, src string) (string, func(), error) {
+	files, err := readPage(src)
+	if err != nil {
+		return "", nil, err
+	}
+	first := entry(slices.Collect(maps.Keys(files)))
+	if !strings.HasSuffix(first, ".html") {
+		return "", nil, fmt.Errorf("%s looks at HTML pages; %s opens with %q", cmd, src, first)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = first
+		}
+		data, ok := files[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+		w.Write(data)
+	})}
+	go srv.Serve(ln)
+	return "http://" + ln.Addr().String() + "/", func() { srv.Close() }, nil
+}
+
+// browse starts a Chrome to drive, given two minutes to do its work.
+func browse(ctx context.Context, cmd string) (context.Context, context.CancelFunc, error) {
+	browser := browserPath()
+	if browser == "" {
+		return nil, nil, fmt.Errorf("no browser to %s with: install Chrome or set SPACECAT_BROWSER", cmd)
+	}
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(browser), chromedp.NoSandbox)
+	actx, cancelAlloc := chromedp.NewExecAllocator(ctx, opts...)
+	bctx, cancelBrowser := chromedp.NewContext(actx)
+	bctx, cancelTime := context.WithTimeout(bctx, 2*time.Minute)
+	return bctx, func() { cancelTime(); cancelBrowser(); cancelAlloc() }, nil
 }
 
 func plural(n int, word string) string {

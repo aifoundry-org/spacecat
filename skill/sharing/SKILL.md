@@ -171,4 +171,22 @@ spacecat delete q3-report             # ask the user first
 spacecat link     # the user opens the printed link once, to tie their browser to this account
 ```
 
+## A PDF of a page
+
+For a reader who wants a document rather than a link (an investor, a
+customer, an archive), print the page:
+
+```bash
+spacecat read q3-report -o /tmp/q3        # a published page: its files
+spacecat pdf /tmp/q3 -o q3-report.pdf     # or a FILE or DIR you built
+```
+
+The PDF keeps the text as text and the links working: a site's sections
+follow a contents page, links between sections and to explorer rows jump
+within the file, explorers print as their tables, headings are bookmarks.
+It prints what it changed and lost, marked `!`: a table shrunk to fit, a
+link to a tailnet address the reader cannot open, a link to one of the
+page's files. Fix what you can in the page, print again, and look at a few
+pages (`pdftoppm -png -r 50`) before you send it.
+
 A refusal says what to do next. Follow it rather than retrying the same call.
