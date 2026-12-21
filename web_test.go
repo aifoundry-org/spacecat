@@ -512,6 +512,28 @@ func TestViewerAsksShelley(t *testing.T) {
 	b.until(`!document.querySelector(".shelley-working") && !document.querySelector(".shelley-failed")`)
 }
 
+// Picking @shelley from the menu with the pointer, in the box for a spot on
+// the page, completes the name and keeps the box open.
+func TestViewerMentionsByPointerInPinComposer(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "plan", Title: "The plan", ConversationID: "c1", Files: onePage(block("Ship it on Friday."))})
+	b := openTab(t, w, "ann")
+	b.open("/@ann/plan")
+	b.framed()
+	b.sees("@shelley listens")
+	b.click(`button[aria-label="Comment on anything"]`)
+	b.inFrame(120, 60)
+	b.typeIn(`.pin-composer textarea`, "@sh")
+	b.click(`[role=listbox][aria-label=Mention] button`)
+	b.until(`document.querySelector(".pin-composer textarea")?.value === "@shelley "`)
+	b.typeIn(`.pin-composer textarea`, "move it\r")
+	b.sees("Reaching Shelley")
+	var inbox []client.Mention
+	if w.call("ann", "GET", "/api/inbox", nil, &inbox); len(inbox) != 1 || inbox[0].Body != "@shelley move it" {
+		t.Fatalf("inbox: %+v", inbox)
+	}
+}
+
 // A reader who has made up their mind asks, from the report, for a page that argues it.
 func TestViewerAsksForAProposal(t *testing.T) {
 	w := newWorld(t)
