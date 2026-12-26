@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -198,4 +199,11 @@ func SlugFor(title string) string {
 		return slug[:i]
 	}
 	return slug[:40]
+}
+
+// GitURL is where git clones a page from, given the service's base URL
+// (base_url in GET /api/me): read only, and for now open to anyone who can
+// reach it (see API.md).
+func GitURL(base, owner, slug string) string {
+	return strings.TrimSuffix(base, "/") + "/git/@" + url.PathEscape(owner) + "/" + url.PathEscape(slug) + ".git"
 }

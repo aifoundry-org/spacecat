@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -42,16 +43,32 @@ type version struct {
 const viaShelley = "\n\nVia: Shelley"
 
 func (r repo) git(ctx context.Context, stdin []byte, env []string, args ...string) ([]byte, error) {
+	var out bytes.Buffer
+	err := r.run(ctx, bytes.NewReader(stdin), &out, env, args...)
+	return out.Bytes(), err
+}
+
+func (r repo) run(ctx context.Context, stdin io.Reader, stdout io.Writer, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append([]string{"GIT_DIR=" + string(r), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "PATH=" + os.Getenv("PATH")}, env...)
-	cmd.Stdin = bytes.NewReader(stdin)
+	cmd.Stdin, cmd.Stdout = stdin, stdout
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return out, nil
+	return nil
+}
+
+// uploadPack is git's side of a clone or fetch over smart HTTP: the refs
+// (advertise) or the pack a client's wants and haves ask for. Only main is
+// offered; the draft and anything else stay hidden.
+func (r repo) uploadPack(ctx context.Context, in io.Reader, out io.Writer, advertise bool) error {
+	args := []string{"-c", "uploadpack.hideRefs=refs/", "-c", "uploadpack.hideRefs=!refs/heads/main", "upload-pack", "--stateless-rpc", "--strict"}
+	if advertise {
+		args = append(args, "--advertise-refs")
+	}
+	return r.run(ctx, in, out, nil, append(args, string(r))...)
 }
 
 func (r repo) exists() bool {

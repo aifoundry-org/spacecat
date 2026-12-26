@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -523,4 +524,28 @@ func TestCLICheck(t *testing.T) {
 		t.Fatal("a broken page passed:\n" + out)
 	}
 	has(t, out, "undefinedFunction", "scrolls sideways", `#nowhere`, "gone.png", "under 12 px", `needs a <table>`, "20 rows")
+}
+
+// `spacecat clone` is git clone of the page from the browsers' door, and
+// any page reference the other commands take will do.
+func TestCLIClone(t *testing.T) {
+	s := newSock(t)
+	ts := httptest.NewServer(s.srv.Handler(true, func(*http.Request) (Viewer, error) { return Viewer{Name: s.me}, nil }))
+	defer ts.Close()
+	s.srv.BaseURL = func() string { return ts.URL }
+	f := s.file("plan.html", goodPage)
+	s.ok("publish", f)
+	os.WriteFile(f, []byte(strings.Replace(goodPage, "Ship it.", "Ship it twice.", 1)), 0o644)
+	s.ok("publish", f, "-m", "Twice")
+
+	dir := filepath.Join(t.TempDir(), "here")
+	s.ok("clone", ts.URL+"/@"+s.me+"/plan", dir)
+	if out, err := gitIn(dir, "log", "--format=%s"); err != nil || out != "Twice\nPublished\n" {
+		t.Fatalf("log: %v\n%s", err, out)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "plan.html")); !strings.Contains(string(data), "Ship it twice.") {
+		t.Fatalf("plan.html: %s", data)
+	}
+	has(t, s.fails("clone", "nope", filepath.Join(t.TempDir(), "x")), "git clone", "not found")
+	has(t, s.fails("clone"), "usage: spacecat clone PAGE [DIR]")
 }
