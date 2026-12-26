@@ -92,3 +92,9 @@ func TestNoticeText(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestGitURL(t *testing.T) {
+	if got := client.GitURL("https://share.test", "ann", "plan b"); got != "https://share.test/git/@ann/plan%20b.git" {
+		t.Fatal(got)
+	}
+}

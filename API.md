@@ -118,6 +118,27 @@ the conversation behind the page), `handed` (and that conversation was asked).
 | `DELETE /api/a/{owner}/{slug}/draft` | edit | Discard the draft |
 | `GET /c/{owner}/{slug}/{version}/{path...}` | view | The page as shown: sandboxed, Markdown rendered, scripts injected. For frames, not for reading source |
 
+### Git (read only: view)
+
+A page's history over git's smart HTTP protocol, for `git clone` and
+`git fetch`: `git clone BASE/git/@owner/slug.git`, BASE being `base_url`
+(`client.GitURL` builds it; `spacecat clone PAGE` runs it). The clone has
+one branch, `main`, one commit per version, oldest first: author the
+publisher (`name@host`), committer `spacecat`, the version's message, and a
+`Via: Shelley` trailer when the publisher's Shelley made it. Each commit
+holds the page's files and `.share.json` (`title`, `description`). Drafts
+are not served. Push is refused (`403`, code `read_only`).
+
+Cloning and fetching need view access, as reading the page does; to
+anyone else the page does not exist. The routes are served on every door,
+which identifies the caller as for `/api/`; browsers' cross-site requests
+are refused as for `/api/`, so a shared page reaches none of it.
+
+| Route | Does |
+|---|---|
+| `GET /git/{owner}/{repo}/info/refs` | `?service=git-upload-pack`: the refs. `{owner}` is `@owner`, `{repo}` is `slug.git` |
+| `POST /git/{owner}/{repo}/git-upload-pack` | The pack for a clone or fetch |
+
 ### Access
 
 | Route | Needs | Does |

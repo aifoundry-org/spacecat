@@ -3,6 +3,7 @@ package spacecat
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -938,5 +939,117 @@ func TestPageCarriesItsOwnFiles(t *testing.T) {
 	}
 	if md := get("/c/@ann/kit/1/notes.md"); strings.Contains(md, `src="/static/`) || !strings.Contains(md, "data-kit=") {
 		t.Errorf("markdown still loads scripts:\n%.300s", md)
+	}
+}
+
+// gitIn runs git in dir with no configuration of the user's, and returns
+// what it printed and whether it worked.
+func gitIn(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// Any git client clones and fetches a page's whole history from the
+// browsers' door: one commit per version, nothing else, and no push.
+// Security is out of scope for now, so a restricted page is open to a
+// caller nobody identified.
+func TestGitClone(t *testing.T) {
+	w := newWorld(t)
+	who := "ann"
+	ts := httptest.NewServer(w.srv.Handler(true, func(*http.Request) (Viewer, error) {
+		return Viewer{Name: who}, nil
+	}))
+	defer ts.Close()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := gitIn(dir, args...)
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return out
+	}
+
+	w.publish("ann", publishRequest{Slug: "doc", Title: "Doc", Message: "first", Files: onePage("<p>one</p>")})
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/artifacts", publishRequest{Slug: "doc", Message: "second", Files: onePage("<p>two</p>")}, nil)
+	w.call("ann", "POST", "/api/artifacts", publishRequest{Slug: "doc", Draft: true, Files: onePage("<p>draft</p>")}, nil)
+
+	url := ts.URL + "/git/@ann/doc.git"
+	tmp := t.TempDir()
+	git(tmp, "clone", "--quiet", url, "doc")
+	dir := filepath.Join(tmp, "doc")
+	if got := git(dir, "log", "--reverse", "--format=%an|%s|%(trailers:key=Via,valueonly)"); got != "ann|first|Shelley\n\nann|second|\n" {
+		t.Fatalf("history:\n%q", got)
+	}
+	if got := git(dir, "show", "HEAD~1:index.html") + git(dir, "show", "HEAD:index.html"); got != "<p>one</p><p>two</p>" {
+		t.Fatalf("contents: %q", got)
+	}
+	if got := git(dir, "show", "HEAD:.share.json"); !strings.Contains(got, `"title": "Doc"`) {
+		t.Fatalf(".share.json: %s", got)
+	}
+	// The draft is not a version, and is not served.
+	if got := git(dir, "ls-remote", "origin"); strings.Count(got, "\n") != 2 || !strings.Contains(got, "\tHEAD\n") || !strings.Contains(got, "\trefs/heads/main\n") {
+		t.Fatalf("refs:\n%s", got)
+	}
+
+	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/a/ann/doc/draft/publish", nil, nil)
+	git(dir, "fetch", "--quiet")
+	if got := git(dir, "show", "origin/main:index.html"); got != "<p>draft</p>" {
+		t.Fatalf("after fetch: %q", got)
+	}
+
+	// Large requests come gzipped, as git sends them.
+	head := strings.Fields(git(dir, "rev-parse", "origin/main"))[0]
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	fmt.Fprintf(zw, "0032want %s\n00000009done\n", head)
+	zw.Close()
+	req, _ := http.NewRequest("POST", url+"/git-upload-pack", &gz)
+	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
+		t.Fatalf("gzip: %v %v", err, res)
+	} else if body, _ := io.ReadAll(res.Body); !bytes.HasPrefix(body, []byte("0008NAK\nPACK")) {
+		t.Fatalf("gzip: %.40q", body)
+	}
+
+	// No push.
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>mine</p>"), 0o644)
+	git(dir, "commit", "--quiet", "-am", "mine")
+	if out, err := gitIn(dir, "push", "origin", "HEAD:main"); err == nil {
+		t.Fatalf("push worked:\n%s", out)
+	}
+	var vs []versionJSON
+	if w.call("ann", "GET", "/api/a/ann/doc/versions", nil, &vs); len(vs) != 3 {
+		t.Fatalf("%d versions after a push", len(vs))
+	}
+
+	// Cloning and fetching need view access, as reading the page does.
+	who = "dave"
+	if out, err := gitIn(tmp, "clone", url, "dave"); err == nil || !strings.Contains(out, "not found") {
+		t.Fatalf("a stranger cloned: %v\n%s", err, out)
+	}
+	w.call("ann", "PUT", "/api/a/ann/doc/grants", map[string]string{"principal": "carol", "role": "view"}, nil)
+	who = "carol"
+	git(tmp, "clone", "--quiet", url, "carol")
+	w.call("ann", "DELETE", "/api/a/ann/doc/grants/carol", nil, nil)
+	if out, err := gitIn(filepath.Join(tmp, "carol"), "fetch"); err == nil || !strings.Contains(out, "not found") {
+		t.Fatalf("fetched after the grant was removed: %v\n%s", err, out)
+	}
+	who = "ann"
+
+	if out, err := gitIn(tmp, "clone", ts.URL+"/git/@ann/nope.git"); err == nil || !strings.Contains(out, "not found") {
+		t.Fatalf("unknown page: %v\n%s", err, out)
+	}
+	for _, path := range []string{"/git/@ann/nope.git/info/refs?service=git-upload-pack", "/git/@ann/doc/info/refs?service=git-upload-pack"} {
+		if res, err := http.Get(ts.URL + path); err != nil || res.StatusCode != 404 {
+			t.Fatalf("%s: %v %v", path, err, res.StatusCode)
+		}
+	}
+	// A shared page, running in the reader's browser, reaches none of it.
+	if res := w.do(Viewer{Name: "bob"}, true, map[string]string{"Sec-Fetch-Site": "cross-site"}, "GET", "/git/@ann/doc.git/info/refs?service=git-upload-pack", nil, nil); res.StatusCode != 403 {
+		t.Fatalf("cross-site: %d", res.StatusCode)
 	}
 }

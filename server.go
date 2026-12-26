@@ -212,6 +212,8 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("GET /api/notices/push", s.handleNoticePush)
 	api("POST /api/notices/pushed", s.handleNoticePushed)
 	api("GET /c/{owner}/{slug}/{version}/{path...}", s.handleContent)
+	api("GET /git/{owner}/{repo}/info/refs", s.handleGitRefs)
+	api("POST /git/{owner}/{repo}/git-upload-pack", s.handleGitUploadPack)
 	api("GET /link", s.handleLinkPage)
 	api("POST /link", s.handleLink)
 
@@ -248,6 +250,14 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 				r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 			if site != "same-origin" && site != "none" && !followed {
 				slog.Warn("cross-site request refused", "method", r.Method, "path", r.URL.Path, "sec-fetch-site", site, "user-agent", r.UserAgent())
+				writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
+				return
+			}
+		}
+		if strings.HasPrefix(r.URL.Path, "/git/") {
+			// Browsers send Sec-Fetch-Site and git does not: a shared page
+			// reaches nothing here from its reader's browser.
+			if site := r.Header.Get("Sec-Fetch-Site"); browser && site != "" && site != "same-origin" && site != "none" {
 				writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
 				return
 			}
