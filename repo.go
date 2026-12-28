@@ -60,11 +60,71 @@ func (r repo) run(ctx context.Context, stdin io.Reader, stdout io.Writer, env []
 	return nil
 }
 
+// checkPush says whether commit, pushed by v, may follow parent ("" for
+// none) as the next version, and returns the title and description it
+// gives the page.
+func (r repo) checkPush(ctx context.Context, commit, parent string, v Viewer) (meta, error) {
+	var m meta
+	raw, err := r.git(ctx, nil, nil, "cat-file", "commit", commit)
+	if err != nil {
+		return m, errf(400, "bad_request", "%s is not a commit.", commit)
+	}
+	header, msg, _ := strings.Cut(string(raw), "\n\n")
+	var parents []string
+	var author string
+	for _, line := range strings.Split(header, "\n") {
+		if p, ok := strings.CutPrefix(line, "parent "); ok {
+			parents = append(parents, p)
+		}
+		if a, ok := strings.CutPrefix(line, "author "); ok {
+			author, _, _ = strings.Cut(a, " <")
+		}
+	}
+	if want := slices.DeleteFunc([]string{parent}, func(p string) bool { return p == "" }); !slices.Equal(parents, want) {
+		return m, errf(409, "conflict", "Push one commit on top of the newest version: squash yours into one (git reset --soft origin/main, then git commit), or git pull --rebase first.")
+	}
+	if author != v.Name {
+		return m, errf(403, "forbidden", "The commit's author is %q, and a version you push must be yours: set user.name to %s, then git commit --amend --reset-author.", author, v.Name)
+	}
+	if v.Agent && !strings.HasSuffix(strings.TrimSpace(msg), strings.TrimSpace(viaShelley)) {
+		return m, errf(400, "bad_request", "End the commit message with the trailer \"Via: Shelley\": git commit --amend --trailer \"Via: Shelley\".")
+	}
+	tree, err := r.git(ctx, nil, nil, "ls-tree", "-r", "-z", commit)
+	if err != nil {
+		return m, err
+	}
+	for _, e := range strings.Split(strings.TrimSuffix(string(tree), "\x00"), "\x00") {
+		if mode, _, _ := strings.Cut(e, " "); mode != "100644" && mode != "100755" {
+			return m, errf(400, "bad_request", "Only plain files make a page, and %q is not one.", e[strings.Index(e, "\t")+1:])
+		}
+	}
+	data, err := r.git(ctx, nil, nil, "cat-file", "blob", commit+":"+metaFile)
+	if err != nil || json.Unmarshal(data, &m) != nil || m.Title == "" {
+		return m, errf(400, "bad_request", "Keep %s, with the page's \"title\" and \"description\", in the commit.", metaFile)
+	}
+	return m, nil
+}
+
+// contents reads every file of a commit but the meta file.
+func (r repo) contents(ctx context.Context, commit string) (map[string][]byte, error) {
+	names, err := r.files(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, n := range names {
+		if files[n], err = r.git(ctx, nil, nil, "cat-file", "blob", commit+":"+n); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
 // uploadPack is git's side of a clone or fetch over smart HTTP: the refs
 // (advertise) or the pack a client's wants and haves ask for. Only main is
 // offered; the draft and anything else stay hidden.
 func (r repo) uploadPack(ctx context.Context, in io.Reader, out io.Writer, advertise bool) error {
-	args := []string{"-c", "uploadpack.hideRefs=refs/", "-c", "uploadpack.hideRefs=!refs/heads/main", "upload-pack", "--stateless-rpc", "--strict"}
+	args := []string{"-c", "transfer.hideRefs=refs/", "-c", "transfer.hideRefs=!refs/heads/main", "upload-pack", "--stateless-rpc", "--strict"}
 	if advertise {
 		args = append(args, "--advertise-refs")
 	}
