@@ -45,7 +45,7 @@ func TestServe(t *testing.T) {
 	if err := spacecat.Run(ctx, client.Dial(socket), []string{"whoami"}, nil, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	if want := "@" + me.Username + "\nbrowsers: http://share.test\n"; out.String() != want {
+	if want := "@" + me.Username + "\nbrowsers: http://share.test\ngit: http://" + svc.dev[0] + "\n"; out.String() != want {
 		t.Fatalf("got %q, want %q", out.String(), want)
 	}
 	if info, err := os.Stat(socket); err != nil || info.Mode().Perm() != 0o666 {
@@ -136,4 +136,42 @@ func TestTailnetIdentity(t *testing.T) {
 			t.Errorf("%s was let in as %+v", name, v)
 		}
 	}
+}
+
+// Behind a sign-in proxy the browsers' address cannot carry git, so the
+// service names another for programs on this machine: its first -dev
+// door. spacecat clone goes there, so a thread's clone works.
+func TestServeGitBase(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "s.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc, err := start(ctx, config{dir: filepath.Join(dir, "state"), socket: socket, baseURL: "https://proxy.invalid:8201", dev: []string{"127.0.0.1:0=" + me.Username}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := spacecat.Run(ctx, client.Dial(socket), args, nil, &out, &out); err != nil {
+			t.Fatalf("spacecat %s: %v\n%s", strings.Join(args, " "), err, out.String())
+		}
+		return out.String()
+	}
+	if got, want := run("whoami"), "browsers: https://proxy.invalid:8201\ngit: http://"+svc.dev[0]+"\n"; !strings.HasSuffix(got, want) {
+		t.Fatalf("whoami: %q, want suffix %q", got, want)
+	}
+	page := filepath.Join(dir, "plan.md")
+	os.WriteFile(page, []byte("# Plan\n\nShip it.\n"), 0o644)
+	run("publish", page)
+	run("clone", "plan", filepath.Join(dir, "clone"))
+	if data, err := os.ReadFile(filepath.Join(dir, "clone", "plan.md")); err != nil || !strings.Contains(string(data), "Ship it.") {
+		t.Fatalf("clone: %v %q", err, data)
+	}
+	cancel()
+	svc.wait()
 }

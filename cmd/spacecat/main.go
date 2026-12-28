@@ -125,6 +125,15 @@ func start(ctx context.Context, cfg config) (_ *service, err error) {
 		}
 		doors = append(doors, ln)
 		svc.dev = append(svc.dev, ln.Addr().String())
+		if srv.GitBase == nil {
+			// Programs here reach this door, whatever browsers go through.
+			host, port, _ := net.SplitHostPort(ln.Addr().String())
+			if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
+				host = "localhost"
+			}
+			local := "http://" + net.JoinHostPort(host, port)
+			srv.GitBase = func() string { return local }
+		}
 		h := srv.Handler(true, func(*http.Request) (spacecat.Viewer, error) { return spacecat.Viewer{Name: name}, nil })
 		go func() { errc <- http.Serve(ln, h) }()
 		log.Printf("dev: http://%s as %s", ln.Addr(), name)

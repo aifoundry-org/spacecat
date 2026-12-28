@@ -59,6 +59,9 @@ type Server struct {
 	identify func(*http.Request) (Viewer, error)
 	// BaseURL is where browsers reach the service, e.g. https://share-host.tailnet.ts.net.
 	BaseURL func() string
+	// GitBase is where programs on this machine reach the git routes, when
+	// BaseURL cannot (a sign-in proxy); nil: BaseURL.
+	GitBase func() string
 
 	mu   sync.Mutex
 	subs map[string]map[chan struct{}]struct{}
@@ -154,6 +157,13 @@ func viewerName(r *http.Request) string {
 	return v.Name
 }
 
+func (s *Server) gitBase() string {
+	if s.GitBase != nil {
+		return s.GitBase()
+	}
+	return s.BaseURL()
+}
+
 func viewerOf(r *http.Request) Viewer { return r.Context().Value(ctxKey{}).(Viewer) }
 
 // Handler returns the HTTP handler for one door. browser says whether the
@@ -170,6 +180,10 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 			}
 			if err != nil {
 				slog.Warn("request refused", "method", r.Method, "path", r.URL.Path, "viewer", viewerName(r), "host", viewerOf(r).Host, "error", err)
+				if strings.HasPrefix(r.URL.Path, "/git/") {
+					writeGitErr(w, err)
+					return
+				}
 				writeErr(w, err)
 			}
 		})
@@ -218,6 +232,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 	api("GET /c/{owner}/{slug}/{version}/{path...}", s.handleContent)
 	api("GET /git/{owner}/{repo}/info/refs", s.handleGitRefs)
 	api("POST /git/{owner}/{repo}/git-upload-pack", s.handleGitUploadPack)
+	api("POST /git/{owner}/{repo}/git-receive-pack", s.handleGitReceivePack)
 	api("GET /link", s.handleLinkPage)
 	api("POST /link", s.handleLink)
 
@@ -272,6 +287,10 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 			slog.Warn("caller refused", "method", r.Method, "path", r.URL.Path, "error", err)
 			if err.Status == http.StatusUnauthorized {
 				w.Header().Set("WWW-Authenticate", `Basic realm="spacecat"`)
+			}
+			if strings.HasPrefix(r.URL.Path, "/git/") {
+				writeGitErr(w, err)
+				return
 			}
 			writeErr(w, err)
 			return
@@ -464,7 +483,7 @@ func (s *Server) people(ctx context.Context, a sharedb.Artifact) ([]string, erro
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "host": v.Host, "base_url": s.BaseURL(), "api": client.APIVersion, "delivers": s.delivers(v.Name)})
+	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "host": v.Host, "base_url": s.BaseURL(), "git_base": s.gitBase(), "api": client.APIVersion, "delivers": s.delivers(v.Name)})
 	return nil
 }
 

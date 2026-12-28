@@ -542,12 +542,12 @@ func TestCLICheck(t *testing.T) {
 }
 
 // `spacecat clone` is git clone of the page from the browsers' door, and
-// any page reference the other commands take will do.
+// any page reference the other commands take will do. Given a page's
+// address, it clones from where that address points.
 func TestCLIClone(t *testing.T) {
 	s := newSock(t)
 	ts := httptest.NewServer(s.srv.Handler(true, func(*http.Request) (Viewer, error) { return Viewer{Name: s.me}, nil }))
 	defer ts.Close()
-	s.srv.BaseURL = func() string { return ts.URL }
 	f := s.file("plan.html", goodPage)
 	s.ok("publish", f)
 	os.WriteFile(f, []byte(strings.Replace(goodPage, "Ship it.", "Ship it twice.", 1)), 0o644)
@@ -561,6 +561,18 @@ func TestCLIClone(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(dir, "plan.html")); !strings.Contains(string(data), "Ship it twice.") {
 		t.Fatalf("plan.html: %s", data)
 	}
+	// In the clone, committing and pushing publishes: the clone commits as
+	// the user, with the trailer that marks their Shelley's versions.
+	os.WriteFile(filepath.Join(dir, "plan.html"), []byte(strings.Replace(goodPage, "Ship it.", "Ship it thrice.", 1)), 0o644)
+	for _, args := range [][]string{{"commit", "--quiet", "-am", "Thrice"}, {"push", "--quiet"}} {
+		if out, err := gitIn(dir, args...); err != nil {
+			t.Fatalf("git %s: %v\n%s", args[0], err, out)
+		}
+	}
+	has(t, s.ok("versions", "plan"), "v3\t", "@"+s.me+" (Shelley)\tThrice")
+	has(t, s.ok("read", "plan"), "Ship it thrice.")
+
+	s.srv.BaseURL = func() string { return ts.URL }
 	has(t, s.fails("clone", "nope", filepath.Join(t.TempDir(), "x")), "git clone", "not found")
 	has(t, s.fails("clone"), "usage: spacecat clone PAGE [DIR]")
 }
