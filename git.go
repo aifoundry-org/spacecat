@@ -23,6 +23,8 @@ import (
 
 // gitRepo is the repository of the page a git request names.
 func (s *Server) gitRepo(r *http.Request) (repo, error) {
+	v := viewerOf(r)
+	slog.Info("git", "method", r.Method, "path", r.URL.Path, "viewer", v.Name, "host", v.Host)
 	slug, ok := strings.CutSuffix(r.PathValue("repo"), ".git")
 	a, err := s.store.q.GetArtifact(r.Context(), sharedb.GetArtifactParams{Owner: strings.TrimPrefix(r.PathValue("owner"), "@"), Slug: slug})
 	if !ok || errors.Is(err, sql.ErrNoRows) {

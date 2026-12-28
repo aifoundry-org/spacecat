@@ -443,7 +443,13 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 		if err != nil {
 			return err
 		}
-		args := append([]string{"clone", client.GitURL(me.BaseURL, owner, slug)}, pos[1:]...)
+		// The service asks git who it is; the URL's user is the answer.
+		u, err := url.Parse(client.GitURL(me.BaseURL, owner, slug))
+		if err != nil {
+			return err
+		}
+		u.User = url.User(me.Name)
+		args := append([]string{"clone", u.String()}, pos[1:]...)
 		cmd := exec.CommandContext(ctx, "git", args...)
 		var errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = stdout, io.MultiWriter(stderr, &errb)

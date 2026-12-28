@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -952,15 +953,65 @@ func gitIn(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
+// basic is the Authorization header of HTTP Basic auth.
+func basic(user, token string) map[string]string {
+	return map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+token))}
+}
+
+// A caller may say who it is with HTTP Basic auth, user or user@host, on
+// any door. For now the token is not checked: the name must be the one the
+// door itself tells (the socket's UNIX user, the tailnet login or the user
+// it is linked to), and the host is only passed along.
+func TestBasicAuth(t *testing.T) {
+	w := newWorld(t)
+	ann := Viewer{Name: "ann", Login: "ann@corp.example"}
+	type me struct {
+		Name, Host string
+		Agent      bool
+	}
+	for _, c := range []struct {
+		user string
+		want me
+	}{
+		{"ann", me{"ann", "", true}},
+		{"ann@shelley-1.example", me{"ann", "shelley-1.example", true}},
+		{"ann@corp.example", me{"ann", "", true}},
+	} {
+		var got me
+		if res := w.do(ann, true, basic(c.user, "anything"), "GET", "/api/me", nil, &got); res.StatusCode != 200 || got != c.want {
+			t.Errorf("%s: %d %+v, want %+v", c.user, res.StatusCode, got, c.want)
+		}
+	}
+	// Without it a browser is the person the door says, and is not asked.
+	var got me
+	if res := w.do(ann, true, map[string]string{"Sec-Fetch-Site": "same-origin"}, "GET", "/api/me", nil, &got); res.StatusCode != 200 || got != (me{"ann", "", false}) || res.Header.Get("WWW-Authenticate") != "" {
+		t.Errorf("no auth: %d %+v %q", res.StatusCode, got, res.Header.Get("WWW-Authenticate"))
+	}
+	// A name the door cannot vouch for is refused, and asked again.
+	for _, user := range []string{"bob", "bob@shelley-1.example", "ann.x"} {
+		res := w.do(ann, true, basic(user, "t"), "GET", "/api/me", nil, nil)
+		if res.StatusCode != 401 || !strings.HasPrefix(res.Header.Get("WWW-Authenticate"), "Basic ") {
+			t.Errorf("%s: %d %q", user, res.StatusCode, res.Header.Get("WWW-Authenticate"))
+		}
+	}
+	// Only Basic auth makes a program of a caller with no Sec-Fetch-Site.
+	if res := w.do(ann, true, map[string]string{"Authorization": "Bearer t"}, "GET", "/api/me", nil, nil); res.StatusCode != 403 {
+		t.Errorf("bearer: %d", res.StatusCode)
+	}
+	// A cross-site request is still refused, Basic auth or not.
+	if res := w.do(ann, true, map[string]string{"Sec-Fetch-Site": "cross-site", "Authorization": basic("ann", "t")["Authorization"]}, "GET", "/api/me", nil, nil); res.StatusCode != 403 {
+		t.Errorf("cross-site: %d", res.StatusCode)
+	}
+}
+
 // Any git client clones and fetches a page's whole history from the
-// browsers' door: one commit per version, nothing else, and no push.
-// Security is out of scope for now, so a restricted page is open to a
-// caller nobody identified.
+// browsers' door: one commit per version, nothing else, and no push. The
+// caller must say who it is with Basic auth, which git does when asked.
+// Who may read the page may clone it.
 func TestGitClone(t *testing.T) {
 	w := newWorld(t)
-	who := "ann"
 	ts := httptest.NewServer(w.srv.Handler(true, func(*http.Request) (Viewer, error) {
-		return Viewer{Name: who}, nil
+		return Viewer{Name: "carol"}, nil
 	}))
 	defer ts.Close()
 	git := func(dir string, args ...string) string {
@@ -976,8 +1027,20 @@ func TestGitClone(t *testing.T) {
 	w.do(Viewer{Name: "ann"}, false, nil, "POST", "/api/artifacts", publishRequest{Slug: "doc", Message: "second", Files: onePage("<p>two</p>")}, nil)
 	w.call("ann", "POST", "/api/artifacts", publishRequest{Slug: "doc", Draft: true, Files: onePage("<p>draft</p>")}, nil)
 
-	url := ts.URL + "/git/@ann/doc.git"
 	tmp := t.TempDir()
+	if out, err := gitIn(tmp, "clone", ts.URL+"/git/@ann/doc.git"); err == nil || !strings.Contains(out, "Username") {
+		t.Fatalf("anonymous clone: %v\n%s", err, out)
+	}
+	host := strings.TrimPrefix(ts.URL, "http://")
+	if out, err := gitIn(tmp, "clone", "http://bob:t@"+host+"/git/@ann/doc.git"); err == nil || !strings.Contains(out, "Authentication failed") {
+		t.Fatalf("clone as someone else: %v\n%s", err, out)
+	}
+	// Who may read the page may clone it; to anyone else it does not exist.
+	url := "http://carol@" + host + "/git/@ann/doc.git"
+	if out, err := gitIn(tmp, "clone", url, "doc"); err == nil || !strings.Contains(out, "not found") {
+		t.Fatalf("clone by a stranger: %v\n%s", err, out)
+	}
+	w.call("ann", "PUT", "/api/a/ann/doc/grants", map[string]string{"principal": "carol", "role": "view"}, nil)
 	git(tmp, "clone", "--quiet", url, "doc")
 	dir := filepath.Join(tmp, "doc")
 	if got := git(dir, "log", "--reverse", "--format=%an|%s|%(trailers:key=Via,valueonly)"); got != "ann|first|Shelley\n\nann|second|\n" {
@@ -1007,6 +1070,7 @@ func TestGitClone(t *testing.T) {
 	fmt.Fprintf(zw, "0032want %s\n00000009done\n", head)
 	zw.Close()
 	req, _ := http.NewRequest("POST", url+"/git-upload-pack", &gz)
+	req.SetBasicAuth("carol", "")
 	req.Header.Set("Content-Encoding", "gzip")
 	req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
 	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
@@ -1026,30 +1090,20 @@ func TestGitClone(t *testing.T) {
 		t.Fatalf("%d versions after a push", len(vs))
 	}
 
-	// Cloning and fetching need view access, as reading the page does.
-	who = "dave"
-	if out, err := gitIn(tmp, "clone", url, "dave"); err == nil || !strings.Contains(out, "not found") {
-		t.Fatalf("a stranger cloned: %v\n%s", err, out)
-	}
-	w.call("ann", "PUT", "/api/a/ann/doc/grants", map[string]string{"principal": "carol", "role": "view"}, nil)
-	who = "carol"
-	git(tmp, "clone", "--quiet", url, "carol")
-	w.call("ann", "DELETE", "/api/a/ann/doc/grants/carol", nil, nil)
-	if out, err := gitIn(filepath.Join(tmp, "carol"), "fetch"); err == nil || !strings.Contains(out, "not found") {
-		t.Fatalf("fetched after the grant was removed: %v\n%s", err, out)
-	}
-	who = "ann"
-
-	if out, err := gitIn(tmp, "clone", ts.URL+"/git/@ann/nope.git"); err == nil || !strings.Contains(out, "not found") {
+	if out, err := gitIn(tmp, "clone", "http://carol@"+host+"/git/@ann/nope.git"); err == nil || !strings.Contains(out, "not found") {
 		t.Fatalf("unknown page: %v\n%s", err, out)
 	}
-	for _, path := range []string{"/git/@ann/nope.git/info/refs?service=git-upload-pack", "/git/@ann/doc/info/refs?service=git-upload-pack"} {
-		if res, err := http.Get(ts.URL + path); err != nil || res.StatusCode != 404 {
-			t.Fatalf("%s: %v %v", path, err, res.StatusCode)
+	w.call("ann", "DELETE", "/api/a/ann/doc/grants/carol", nil, nil)
+	if out, err := gitIn(dir, "fetch"); err == nil || !strings.Contains(out, "not found") {
+		t.Fatalf("fetch after the grant went: %v\n%s", err, out)
+	}
+	for _, path := range []string{"/git/@ann/nope.git/info/refs?service=git-upload-pack", "/git/@ann/doc/info/refs?service=git-upload-pack", "/git/@ann/doc.git/info/refs?service=git-upload-pack"} {
+		if res := w.do(Viewer{Name: "bob"}, true, basic("bob", ""), "GET", path, nil, nil); res.StatusCode != 404 {
+			t.Fatalf("%s: %v", path, res.StatusCode)
 		}
 	}
 	// A shared page, running in the reader's browser, reaches none of it.
-	if res := w.do(Viewer{Name: "bob"}, true, map[string]string{"Sec-Fetch-Site": "cross-site"}, "GET", "/git/@ann/doc.git/info/refs?service=git-upload-pack", nil, nil); res.StatusCode != 403 {
+	if res := w.do(Viewer{Name: "bob"}, true, map[string]string{"Sec-Fetch-Site": "cross-site", "Authorization": basic("bob", "")["Authorization"]}, "GET", "/git/@ann/doc.git/info/refs?service=git-upload-pack", nil, nil); res.StatusCode != 403 {
 		t.Fatalf("cross-site: %d", res.StatusCode)
 	}
 }
