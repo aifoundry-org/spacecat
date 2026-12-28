@@ -124,6 +124,21 @@ func TestSocketIdentity(t *testing.T) {
 	if me.Name != s.me || !me.Agent {
 		t.Fatalf("caller is %+v, want agent %s", me, s.me)
 	}
+	// Basic auth is checked against the same: another name is refused, and
+	// one's own name may say which host is calling.
+	req.SetBasicAuth("root", "t")
+	if res, err := hc.Do(req); err != nil || res.StatusCode != 401 {
+		t.Fatalf("as root: %v %v", err, res)
+	}
+	req.SetBasicAuth(s.me+"@box.example", "t")
+	res, err = hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var host struct{ Name, Host string }
+	if json.NewDecoder(res.Body).Decode(&host); host.Name != s.me || host.Host != "box.example" {
+		t.Fatalf("with a host: %+v", host)
+	}
 }
 
 func TestCLIUsage(t *testing.T) {

@@ -36,9 +36,11 @@ type Viewer struct {
 	Name string
 	// Login is the tailnet login behind a browser request, if any.
 	Login string
-	// Agent is true for requests over the Unix socket (a Shelley or a CLI),
-	// false for a person in a browser.
+	// Agent is true for requests over the Unix socket or with Basic auth
+	// (a Shelley, a CLI, git), false for a person in a browser.
 	Agent bool
+	// Host is the machine an agent with Basic auth said it calls from, if any.
+	Host string
 }
 
 func (v Viewer) principals() []string {
@@ -51,6 +53,8 @@ func (v Viewer) principals() []string {
 // Server serves the API, the viewer shell and the shared content.
 type Server struct {
 	store *Store
+	// IdP checks what callers say with Basic auth.
+	IdP IdP
 	// Identify names the caller of a request, or fails.
 	identify func(*http.Request) (Viewer, error)
 	// BaseURL is where browsers reach the service, e.g. https://share-host.tailnet.ts.net.
@@ -66,7 +70,7 @@ type Server struct {
 // NewServer returns a Server. identify must resolve tailnet logins that
 // were linked to UNIX users itself, with (*Server).Resolve.
 func NewServer(store *Store, baseURL func() string) *Server {
-	return &Server{store: store, BaseURL: baseURL, subs: map[string]map[chan struct{}]struct{}{}, took: map[string]time.Time{}}
+	return &Server{store: store, IdP: DoorIdP{}, BaseURL: baseURL, subs: map[string]map[chan struct{}]struct{}{}, took: map[string]time.Time{}}
 }
 
 // Resolve turns a tailnet login into a Viewer, using the linked UNIX user if any.
@@ -165,7 +169,7 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 				err = fn(w, r)
 			}
 			if err != nil {
-				slog.Warn("request refused", "method", r.Method, "path", r.URL.Path, "viewer", viewerName(r), "error", err)
+				slog.Warn("request refused", "method", r.Method, "path", r.URL.Path, "viewer", viewerName(r), "host", viewerOf(r).Host, "error", err)
 				writeErr(w, err)
 			}
 		})
@@ -248,23 +252,28 @@ func (s *Server) Handler(browser bool, identify func(*http.Request) (Viewer, err
 			site := r.Header.Get("Sec-Fetch-Site")
 			followed := r.Method == "GET" && r.URL.Path == "/link" &&
 				r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
-			if site != "same-origin" && site != "none" && !followed {
+			// A program (Basic auth, and no Sec-Fetch-Site: browsers send it).
+			_, _, basic := r.BasicAuth()
+			program := site == "" && basic
+			if site != "same-origin" && site != "none" && !followed && !program {
 				slog.Warn("cross-site request refused", "method", r.Method, "path", r.URL.Path, "sec-fetch-site", site, "user-agent", r.UserAgent())
 				writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
 				return
 			}
 		}
-		if strings.HasPrefix(r.URL.Path, "/git/") {
-			// Browsers send Sec-Fetch-Site and git does not: a shared page
-			// reaches nothing here from its reader's browser.
-			if site := r.Header.Get("Sec-Fetch-Site"); browser && site != "" && site != "same-origin" && site != "none" {
-				writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
-				return
-			}
+		// Browsers send Sec-Fetch-Site and git does not: a shared page
+		// reaches nothing under /git/ from its reader's browser either.
+		if site := r.Header.Get("Sec-Fetch-Site"); browser && strings.HasPrefix(r.URL.Path, "/git/") && site != "" && site != "same-origin" && site != "none" {
+			writeErr(w, errf(http.StatusForbidden, "cross_site", "Cross-site requests are not accepted."))
+			return
 		}
-		v, err := identify(r)
+		v, err := s.caller(r, identify)
 		if err != nil {
-			writeErr(w, errf(http.StatusForbidden, "forbidden", "%v", err))
+			slog.Warn("caller refused", "method", r.Method, "path", r.URL.Path, "error", err)
+			if err.Status == http.StatusUnauthorized {
+				w.Header().Set("WWW-Authenticate", `Basic realm="spacecat"`)
+			}
+			writeErr(w, err)
 			return
 		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, v)))
@@ -455,7 +464,7 @@ func (s *Server) people(ctx context.Context, a sharedb.Artifact) ([]string, erro
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "base_url": s.BaseURL(), "api": client.APIVersion, "delivers": s.delivers(v.Name)})
+	writeJSON(w, 200, map[string]any{"name": v.Name, "login": v.Login, "agent": v.Agent, "host": v.Host, "base_url": s.BaseURL(), "api": client.APIVersion, "delivers": s.delivers(v.Name)})
 	return nil
 }
 

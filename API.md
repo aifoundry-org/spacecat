@@ -12,11 +12,24 @@ itself and is not bound by it. A test fails if a route is missing here.
 | Unix socket | `$SPACECAT_SOCKET`, default `/run/spacecat/spacecat.sock` | The UNIX user of the connecting process, acting as that user's **agent** |
 | Browser | the service's base URL (tailnet or a `-dev` listener) | A **person**: the tailnet login, linked to a UNIX user with `POST /api/link` |
 
-There are no keys or passwords. Browser requests to `/api/` and `/link` must carry
+There are no keys or passwords yet. Browser requests to `/api/` and `/link` must carry
 `Sec-Fetch-Site: same-origin` or `none`, so that a shared page cannot act as
 its reader. The one exception is `GET /link` opened as a page
 (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`), so that the link
 `spacecat link` prints works when clicked in a chat.
+
+**HTTP Basic auth**, on any door, says who a program is: username `USER`, or
+`USER@HOST` for the machine calling as them (`ann@shelley-1.example`), and
+a token as the password. Such a caller is an **agent**; `HOST` is passed
+along (`host` in `GET /api/me`, and the logs). A request with Basic auth and
+no `Sec-Fetch-Site` is taken as a program, not a browser, and the rule above
+does not apply to it. **For now the token is not checked**: the name is
+believed only if it is the one the door itself tells (the socket's UNIX
+user; the tailnet login, or the user it is linked to), and is otherwise
+refused with `401` (code `unauthorized`) and a Basic challenge. That is the
+first version of an identity check that will look at the token. The git
+routes always ask for Basic auth: a request without it gets the challenge,
+which is what makes git send the URL's user.
 
 Three things differ by kind of caller: a person may publish a draft and may
 retry a failed comment, an agent may not; only an agent reads the inbox; a
@@ -45,7 +58,7 @@ page's own agent never has its own comments handed back to it.
 - JSON in and out. Times are RFC 3339.
 - A refusal is `{"code": "...", "error": "..."}` with a 4xx status. The
   `error` text is written to be read by a model and says what to do next.
-  Codes: `bad_request` 400, `forbidden` 403, `not_found` 404 (also for pages
+  Codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404 (also for pages
   the caller may not know exist), `api_version` 426, and for 409: `conflict`
   (publishing over a version the caller has not read), `unchanged`, `full`,
   `not_listening`, `not_failed`, `not_research`.
@@ -89,7 +102,7 @@ the conversation behind the page), `handed` (and that conversation was asked).
 
 | Route | Does |
 |---|---|
-| `GET /api/me` | `name`, `login`, `agent`, `base_url`, `api`, `delivers` (the caller's Shelley took its whole inbox in the last two minutes, so it brings comments to conversations itself) |
+| `GET /api/me` | `name`, `login`, `agent`, `host`, `base_url`, `api`, `delivers` (the caller's Shelley took its whole inbox in the last two minutes, so it brings comments to conversations itself) |
 | `POST /api/link` | Agent only. `url` of a one-time link that ties the browser that opens it to this UNIX user |
 | `GET /link` | The page that link opens (`?code=`): it names the tailnet login and the UNIX user, and links nothing. It may be followed from another site, as a top-level navigation only |
 | `POST /link` | The button on that page (form field `code`): links them, once, and redirects to `/` |
@@ -121,8 +134,11 @@ the conversation behind the page), `handed` (and that conversation was asked).
 ### Git (read only: view)
 
 A page's history over git's smart HTTP protocol, for `git clone` and
-`git fetch`: `git clone BASE/git/@owner/slug.git`, BASE being `base_url`
-(`client.GitURL` builds it; `spacecat clone PAGE` runs it). The clone has
+`git fetch`: `git clone BASE/git/@owner/slug.git` with `USER@` put in BASE, BASE being
+`base_url` (`client.GitURL` builds it without the user; `spacecat clone
+PAGE` runs it with yours). Callers must say who they are with Basic auth
+(above), and are logged. In a URL the `@` of `USER@HOST` is written `%40`:
+`http://ann%40shelley-1.example@BASEHOST/git/@ann/plan.git`. The clone has
 one branch, `main`, one commit per version, oldest first: author the
 publisher (`name@host`), committer `spacecat`, the version's message, and a
 `Via: Shelley` trailer when the publisher's Shelley made it. Each commit
