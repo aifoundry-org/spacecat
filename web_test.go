@@ -415,7 +415,8 @@ func TestViewerDraftAndVersions(t *testing.T) {
 	b.until(`!document.querySelector(".pop")`)
 
 	// An old version says so and can be restored.
-	b.clickText("button", "v2")
+	b.click(`button[title="More"]`)
+	b.clickText("button", "Version history")
 	b.clickText(".version b", "v1")
 	b.sees("Viewing v1")
 	b.clickText("button", "Restore this version")
