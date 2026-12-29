@@ -296,7 +296,7 @@ function renderBar() {
       "aria-label": "Argue a case from this report", onclick: argueDialog }, "📣", h("span", { class: "wide" }, " Argue a case")),
     a.listening && h("span", { class: "chip wide", title: "Mention @shelley in a comment and the conversation that made this page will get it." }, "🐚 @shelley listens"),
     h("span", { class: "spacer" }),
-    a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: versionsMenu }, S.viewing === "draft" ? "draft" : "v" + (S.viewing || a.version)),
+    a.version > 0 && h("button", { class: "chip wide", title: "Version history", onclick: e => versionsMenu(e.currentTarget) }, S.viewing === "draft" ? "draft" : "v" + (S.viewing || a.version)),
     a.records > 0 && h("button", { class: "chip", title: "What readers saved through this page", onclick: recordsDialog }, "📥 ", a.records, h("span", { class: "wide" }, a.records === 1 ? " answer" : " answers")),
     h("button", { class: "icon", title: "Comments", "aria-label": `Comments, ${n} open`, onclick: () => { S.rail = !S.rail; render(); } },
       "💬", n > 0 && h("span", { class: "badge" }, n)),
@@ -320,13 +320,14 @@ function copyLink(extra) {
 }
 
 function moreMenu(e) {
+  const anchor = e.currentTarget;
   const item = (label, fn) => h("button", { onclick: () => { closePop(); fn(); } }, label);
   openPop(h("div", { class: "pop menu" },
-    item("Version history", () => versionsMenu({ currentTarget: e.currentTarget })),
+    item("Version history", () => versionsMenu(anchor)),
     item("Copy link", () => copyLink()),
     item("Open without the viewer", () => window.open(frame.src, "_blank", "noopener")),
     S.art.role === "owner" && item("Delete this page…", confirmDelete),
-  ), e.currentTarget);
+  ), anchor);
 }
 
 // A report lays out the options; this asks its Shelley for a page that argues one.
@@ -430,8 +431,7 @@ function shareDialog() {
 
 // --- versions ---
 
-async function versionsMenu(e) {
-  const anchor = e.currentTarget;
+async function versionsMenu(anchor) {
   const list = await api("GET", S.path + "/versions");
   openPop(h("div", { class: "pop" },
     h("h2", null, "Version history"),
